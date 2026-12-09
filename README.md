@@ -216,7 +216,7 @@ from the working tree, so there is nothing to rebuild between edits.
 CI runs `nix flake check` on every push and pull request. A daily job runs the
 suite on Neovim's master branch (`nix build -L --impure -f ci/nightly.nix`), and
 a weekly one opens a pull request updating `flake.lock` when the checks pass on
-it.
+it. Pushing a `v*` tag creates a GitHub release once the checks pass.
 
 ## 📄 License
 

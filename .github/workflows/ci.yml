@@ -23,3 +23,29 @@ jobs:
       - uses: actions/checkout@v7
       - uses: cachix/install-nix-action@v32
       - run: nix flake check -L
+
+  # A GitHub release for each v* tag, once the checks pass on it. Notes are generated
+  # from the commits and pull requests since the previous tag (edit them on GitHub).
+  # v0.x versions are pre-releases. For a tag pushed earlier: run this workflow by hand
+  # ("Run workflow") on the tag.
+  release:
+    needs: check
+    if: startsWith(github.ref, 'refs/tags/v')
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v7
+      - name: Create the release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ github.ref_name }}
+        run: |
+          if gh release view "$TAG" >/dev/null 2>&1; then
+            echo "Release $TAG already exists"
+            exit 0
+          fi
+          flags=(--generate-notes --verify-tag --title "$TAG")
+          case $TAG in v0.*) flags+=(--prerelease) ;; esac
+          gh release create "$TAG" "${flags[@]}"
