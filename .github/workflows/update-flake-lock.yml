@@ -1,0 +1,33 @@
+# Weekly: update flake.lock, run the checks on it, and open (or update) a pull request
+# when they pass. A failing run means the new nixpkgs breaks something.
+name: Update flake.lock
+
+on:
+  schedule:
+    - cron: "0 5 * * 1"
+  workflow_dispatch:
+
+permissions:
+  contents: write
+  pull-requests: write
+
+jobs:
+  update:
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v7
+      - uses: cachix/install-nix-action@v32
+      - run: nix flake update
+      # pull requests made with the workflow's own token don't start the CI workflow,
+      # so the checks run here, before the pull request
+      - run: nix flake check -L
+      - uses: peter-evans/create-pull-request@v8
+        with:
+          branch: update-flake-lock
+          commit-message: "flake.lock: update"
+          title: "flake.lock: update"
+          body: |
+            Automated `nix flake update`. `nix flake check` passed on it in
+            [this run](${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}).
+          delete-branch: true

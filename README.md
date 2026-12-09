@@ -7,6 +7,7 @@
   <img alt="Lua" src="https://img.shields.io/badge/Lua-2C2D72?style=flat-square&logo=lua&logoColor=white">
   <img alt="Linux" src="https://img.shields.io/badge/Linux-only-FCC624?style=flat-square&logo=linux&logoColor=black">
   <img alt="License: MIT" src="https://img.shields.io/badge/license-MIT-3E93D3?style=flat-square">
+  <a href="https://github.com/xdavidel/nvim-roost/actions/workflows/ci.yml"><img alt="CI" src="https://img.shields.io/github/actions/workflow/status/xdavidel/nvim-roost/ci.yml?branch=master&style=flat-square&label=CI"></a>
 </p>
 
 <p align="center">
@@ -69,7 +70,7 @@ Check your setup with `:checkhealth roost`; the manual is `:h roost`.
 ```lua
 -- lazy.nvim
 {
-  "xdavidel/roost.nvim",
+  "xdavidel/nvim-roost",
   lazy = false, -- restores the workspace on startup
   dependencies = { "folke/snacks.nvim" }, -- optional
   opts = {
@@ -82,7 +83,7 @@ Check your setup with `:checkhealth roost`; the manual is `:h roost`.
 ```
 
 Then put [`bin/roost`](bin/roost) on your `PATH`, under any name you like (it
-names itself after it), or use the flake: `nix run github:xdavidel/roost.nvim`.
+names itself after it), or use the flake: `nix run github:xdavidel/nvim-roost`.
 
 ### ❄️ Nix
 
@@ -94,7 +95,7 @@ to nixpkgs' Neovim wrapper (`wrapNeovim`, home-manager's
 ```nix
 # flake.nix
 inputs.roost = {
-  url = "github:xdavidel/roost.nvim";
+  url = "github:xdavidel/nvim-roost";
   inputs.nixpkgs.follows = "nixpkgs";
 };
 
@@ -211,6 +212,11 @@ The workspaces use a test Neovim (snacks.nvim and which-key) that loads roost
 from the working tree, so there is nothing to rebuild between edits.
 `ROOST_TEST_FILES=tests/test_ui.lua` runs one file, and
 `ROOST_TEST_FILTER=<lua pattern>` picks cases by name.
+
+CI runs `nix flake check` on every push and pull request. A daily job runs the
+suite on Neovim's master branch (`nix build -L --impure -f ci/nightly.nix`), and
+a weekly one opens a pull request updating `flake.lock` when the checks pass on
+it.
 
 ## 📄 License
 

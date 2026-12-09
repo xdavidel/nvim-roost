@@ -7,16 +7,26 @@ local T = H.new_set(function(e)
   env = e
 end)
 
+-- Runs :checkhealth roost and returns the report. Since Neovim 0.13 the checks fill it
+-- in asynchronously: wait for the last one (zoxide).
+local CHECKHEALTH = [[
+vim.cmd("checkhealth roost")
+local buf = vim.api.nvim_get_current_buf()
+local function text()
+  return table.concat(vim.api.nvim_buf_get_lines(buf, 0, -1, false), "\n")
+end
+vim.wait(10000, function()
+  return text():find("zoxide", 1, true) ~= nil
+end)
+return text()
+]]
+
 --- The :checkhealth roost report of a new workspace started with `extra_env`.
 local function report(extra_env)
   local proj = env:mkdir("proj")
   local r = env:roost("--ensure", proj, { env = extra_env })
   assert(r.code == 0, r.stderr)
-  return env:lua(
-    vim.trim(r.stdout),
-    [[vim.cmd("checkhealth roost")
-    return table.concat(vim.api.nvim_buf_get_lines(0, 0, -1, false), "\n")]]
-  )
+  return env:lua(vim.trim(r.stdout), CHECKHEALTH)
 end
 
 T["all good with snacks and which-key"] = function()
@@ -39,12 +49,8 @@ end
 T["a broken launcher nvim is an error"] = function()
   local proj = env:mkdir("proj")
   local sock = env:ensure(proj)
-  local out = env:lua(
-    sock,
-    [[vim.env.ROOST_NVIM = "/nonexistent/nvim"
-    vim.cmd("checkhealth roost")
-    return table.concat(vim.api.nvim_buf_get_lines(0, 0, -1, false), "\n")]]
-  )
+  env:lua(sock, 'vim.env.ROOST_NVIM = "/nonexistent/nvim"')
+  local out = env:lua(sock, CHECKHEALTH)
   assert(H.has(out, "ERROR") and H.has(out, "/nonexistent/nvim, which isn't executable"), out)
   eq(env:workspaces(), { proj = "detached" })
 end
