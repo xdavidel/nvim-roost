@@ -1,0 +1,4 @@
+#!/usr/bin/env bash
+# Fake opencode: prints its arguments, then idles under the name "opencode".
+echo "FAKE-OPENCODE args: $*"
+exec -a opencode bash -c 'while :; do sleep 1; done' opencode "$@"

@@ -1,0 +1,280 @@
+*roost.txt*  Workspaces, sessions and terminals that come home to roost
+
+Author:  David Delarosa
+License: MIT
+
+==============================================================================
+CONTENTS                                                      *roost-contents*
+
+  1. Introduction ............................................ |roost-intro|
+  2. Requirements ..................................... |roost-requirements|
+  3. Setup ................................................... |roost-setup|
+  4. The launcher ......................................... |roost-launcher|
+  5. Commands ............................................. |roost-commands|
+  6. Keys ..................................................... |roost-keys|
+  7. Pickers ............................................... |roost-pickers|
+  8. Sessions and restore .................................. |roost-restore|
+  9. New workspaces ........................................ |roost-new|
+ 10. Worktrees ........................................... |roost-worktrees|
+ 11. Lua API ................................................... |roost-api|
+ 12. Files and environment ................................... |roost-files|
+ 13. Health .................................................. |roost-health|
+
+==============================================================================
+1. INTRODUCTION                                                  *roost-intro*
+
+roost gives Neovim tmux-like workspaces. A workspace is a detached
+`nvim --headless` server for one directory: its tabs, splits, files and
+terminals keep running when you close the window, and you come back to them
+with `roost <dir>` or the workspace picker. Switching workspaces is Neovim's
+own |:connect|; detaching is |:detach|.
+
+When a workspace stops (or the machine restarts) its layout is saved with
+|:mksession|, and its terminals come back as what they were running: shells
+in their directories, coding agents resumed, other commands reported.
+
+Linux only: roost reads /proc, and starts servers with setsid and flock.
+
+==============================================================================
+2. REQUIREMENTS                                           *roost-requirements*
+
+  - Neovim 0.12+
+  - Linux, bash 4+, util-linux (setsid, flock)
+  - worktrunk (`wt` on PATH) for the worktree picker: https://worktrunk.dev/
+
+Optional:
+  - snacks.nvim: pickers with previews and action keys, a nicer prompt and
+    zoom. Without it roost uses |vim.ui.select()| and |vim.ui.input()|, so a
+    plugin that replaces those (telescope, fzf-lua, ...) is used instead.
+  - which-key.nvim: a popup of the bindings after the prefix key, in normal
+    and terminal mode.
+  - zoxide: its directories are listed in the workspace picker.
+
+Run |:checkhealth| roost to check them.
+
+==============================================================================
+3. SETUP                                                         *roost-setup*
+
+                                                               *roost.setup()*
+>lua
+    require("roost").setup({
+      prefix = "<C-a>",        -- press it twice to send it through
+      keys = false,            -- map the bindings under the prefix
+      tabline = false,         -- set 'tabline' to the workspace tab bar
+      terminal_insert = false, -- focusing a running terminal starts typing
+    })
+<
+Load roost at startup (not lazily): a workspace restores its saved session
+when it starts.
+
+                                                                *roost-prefix*
+prefix ~
+    The key that starts every binding, like tmux's prefix. Pressed twice it
+    goes through to the buffer or the terminal program. In terminal mode the
+    prefix opens which-key's popup (when installed).
+
+                                                           *roost-keys-option*
+keys ~
+    Map the bindings of |roost-keys| as `<prefix>{key}` in normal and
+    terminal mode.
+
+                                                               *roost-tabline*
+tabline ~
+    Set 'tabline' to `1:name 2:name ...`, with the workspace's name on the
+    right. A tab is named after its window's file, or its terminal's title
+    (`<program>:<dir>` when the program sets none), or what you named it with
+    `<prefix>,`.
+
+                                                       *roost-terminal_insert*
+terminal_insert ~
+    Entering a window with a running terminal starts Terminal mode, so a
+    focused terminal takes keys right away, like a tmux pane.
+
+Statusline: `require("roost").statusline` returns the workspace's name, empty
+outside a workspace. With lualine: >lua
+    sections = { lualine_b = { require("roost").statusline } }
+<
+==============================================================================
+4. THE LAUNCHER                                               *roost-launcher*
+
+`bin/roost` (in the plugin's directory) starts, lists and stops workspaces.
+Put it on PATH under any name; it names itself after it. The flake packages
+it as `roost`.
+>
+    roost                     attach to (or create) the workspace for $PWD
+    roost <dir|name>          attach to a directory, a workspace, or a
+                              zoxide match
+    roost <file> [args...]    plain nvim (files, flags, several arguments)
+    roost -l                  list workspaces (attached, detached, busy,
+                              saved)
+    roost -k <name> [--force] stop a workspace (its saved state is kept)
+    roost -f <name>           forget the saved state of a stopped workspace
+<
+A workspace is named after its directory: `proj`, then `parent-proj` when that
+is taken, then a number. A linked git worktree is `<repo>@<dir>`. Names stay
+the same for the same directory.
+
+Stopping a workspace with unsaved changes fails unless `--force` is given.
+Workspaces are kept apart per |$NVIM_APPNAME|.
+
+==============================================================================
+5. COMMANDS                                                   *roost-commands*
+
+                                                                      *:Roost*
+:Roost              Pick a workspace (|roost-pickers|).
+:Roost {dir}        Switch to the workspace for {dir}, starting it if needed.
+                    Works from a plain nvim too: it becomes that workspace's
+                    window (unless it has unsaved buffers or running
+                    terminals).
+
+                                                                  *:RoostInit*
+:RoostInit          Run the project's `.roost.lua` (|roost-new|), e.g. after
+                    you |:trust| it.
+
+==============================================================================
+6. KEYS                                                           *roost-keys*
+
+With `keys = true`, after the prefix, in normal and terminal mode:
+
+Workspaces ~
+    s          pick a workspace
+    L          the last workspace
+    d          detach (the workspace keeps running)
+    w          pick a terminal
+    f          find a pane: tabs, splits and hidden terminals
+    g          worktrees; new branches from the default branch
+    G          worktrees; new branches from the current branch
+
+Panes ~
+    |  %       split right with a terminal
+    -  "       split below with a terminal
+    h j k l    focus left / down / up / right (arrow keys too)
+    o          next window
+    z          zoom the window (again: back)
+    x          close the window; its terminal keeps running
+    X          kill the pane (asks first: terminal, or unsaved changes)
+
+Tabs ~
+    c          new terminal tab
+    n  p       next / previous tab
+    1 ... 9    go to tab
+    ,          rename the tab
+
+Other ~
+    [          Normal mode in a terminal (copy mode)
+    <prefix>   send the prefix itself
+
+`require("roost").bindings` lists them as `{ key, fn, desc }`, to map them
+yourself.
+
+==============================================================================
+7. PICKERS                                                     *roost-pickers*
+
+With snacks.nvim each picker is one list with action keys:
+
+    Workspaces   <C-x>   stop a running workspace, or forget a saved one
+    Worktrees    <CR>    open a worktree, or create one for a branch or for
+                         the typed name when nothing matches
+                 <A-CR>  create the typed branch
+                 <C-x>   remove the worktree
+                 <A-m>   merge it, then remove it
+
+Without snacks.nvim the pickers use |vim.ui.select()|. Picking an item that
+has actions opens a second menu ("Open", "Stop", "Remove worktree", ...); the
+worktree picker has a "New branch…" entry that asks for the name. Zoom gives
+the window a tab of its own.
+
+==============================================================================
+8. SESSIONS AND RESTORE                                        *roost-restore*
+
+A workspace saves its session when it stops (`roost -k`, the last UI
+quitting, |:restart|) and restores it when it starts again. Terminals come
+back as:
+
+    a shell              the same shell, in its current directory
+    Claude Code          `claude --resume <session>`
+    opencode             `opencode --session <id>`
+    any other command    a shell saying `[workspace] was running: <cmd>`
+    a hidden terminal    listed in the pickers; opening it starts it
+
+An agent started from a shell drops back to that shell when it exits.
+Scrollback isn't saved; agents restore their own transcript.
+
+==============================================================================
+9. NEW WORKSPACES                                    *roost-new* *RoostNew*
+
+When a workspace starts with no saved state (the first time, or after
+`roost -f`), roost fires the |User| event `RoostNew` with
+`data = { name = ..., root = ... }`, then runs `<root>/.roost.lua`, which gets
+the same table as `...`. Both wait for the first UI.
+>lua
+    -- .roost.lua
+    local ws = ...
+    vim.cmd.edit("README.md")
+    vim.cmd("vsplit | terminal npm run dev")
+    vim.cmd("tabnew | terminal claude")
+<
+`.roost.lua` goes through |vim.secure.read()| like 'exrc': a new or changed
+file isn't run. View it, |:trust| it, then run |:RoostInit|.
+
+A hook in your config: >lua
+    vim.api.nvim_create_autocmd("User", {
+      pattern = "RoostNew",
+      callback = function(ev) print("new workspace " .. ev.data.name) end,
+    })
+<
+==============================================================================
+10. WORKTREES                                                *roost-worktrees*
+
+`<prefix>g` lists the repository's worktrees and branches from worktrunk
+(`wt list --branches`). Picking a worktree opens its workspace; picking a
+branch, or a new name, runs `wt switch [--create]` in a floating terminal so
+worktrunk's prompts and hooks are visible, then opens the new worktree as a
+workspace. Removing or merging a worktree also stops and forgets its
+workspace. The main worktree and the current workspace are never removed.
+
+To copy files such as `.env` into new worktrees, use a worktrunk hook: >toml
+    [pre-start]
+    env = "wt step copy-ignored --require-include"
+<
+==============================================================================
+11. LUA API                                                        *roost-api*
+
+    require("roost").name()            the workspace's name, or nil in a plain
+                                       nvim (also one started in a workspace
+                                       terminal)
+    require("roost").open(dir)         switch to the workspace for {dir}
+    require("roost").last()            switch to the last workspace
+    require("roost").detach()          detach from this workspace
+    require("roost").pick()            the workspace picker
+    require("roost").pick_terminal()   the terminal picker
+    require("roost").pick_pane()       the pane picker
+    require("roost").list(cb)          workspaces, as
+                                       `{ name, sock, root, state, current }`
+    require("roost").statusline()      for a statusline
+    require("roost").tabline()         for 'tabline'
+    require("roost.worktree").pick({ base = "default" | "current" })
+
+==============================================================================
+12. FILES AND ENVIRONMENT                                        *roost-files*
+
+    $XDG_RUNTIME_DIR/roost/<appname>/   sockets of running workspaces
+    $XDG_STATE_HOME/<appname>/roost/    saved sessions (`<name>.vim`)
+
+                                                               *$ROOST_NVIM*
+$ROOST_NVIM     The nvim that workspace servers run (default: |v:progpath|).
+                A wrapped Neovim (Nix) must set it to the wrapper, or
+                servers start without your config: >sh
+                    makeWrapper ... --set ROOST_NVIM $out/bin/nvim
+<
+The launcher hands each server `ROOST_NAME`, `ROOST_ROOT`, `ROOST_SOCK` and
+`ROOST_STATE_DIR`; they are internal.
+
+==============================================================================
+13. HEALTH                                                      *roost-health*
+
+|:checkhealth| roost checks Neovim's version, Linux and the tools the launcher
+needs, which nvim workspace servers run, whether |roost.setup()| was called,
+and the optional snacks.nvim, which-key.nvim, worktrunk and zoxide.
+
+ vim:tw=78:ts=8:et:ft=help:norl:

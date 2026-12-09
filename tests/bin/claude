@@ -1,0 +1,9 @@
+#!/usr/bin/env bash
+# Fake Claude Code: records itself like the real one (<config>/sessions/<pid>.json),
+# prints its arguments, then idles under the name "claude".
+mkdir -p "$CLAUDE_CONFIG_DIR/sessions"
+id="11111111-2222-3333-4444-$(printf %012d $$)"
+[[ ${1:-} == --resume ]] && id=$2
+printf '{"pid":%d,"sessionId":"%s","status":"idle"}' $$ "$id" >"$CLAUDE_CONFIG_DIR/sessions/$$.json"
+echo "FAKE-CLAUDE args: $*"
+exec -a claude bash -c 'while :; do sleep 1; done'
