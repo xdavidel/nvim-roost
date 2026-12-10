@@ -4,7 +4,7 @@
 local M = {}
 
 -- Set by scripts/release, which also tags the commit v<version>; the flake reads it too
-M.version = "0.0.2"
+M.version = "0.1.0"
 
 M.defaults = {
   auto_attach = false,
