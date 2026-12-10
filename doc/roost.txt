@@ -62,6 +62,7 @@ Run |:checkhealth| roost to check them.
       keys = false,            -- map the bindings under the prefix
       tabline = false,         -- set 'tabline' to the workspace tab bar
       terminal_insert = false, -- focusing a running terminal starts typing
+      save_interval = 60,      -- seconds between periodic saves (0: off)
     })
 <
 Load roost at startup (not lazily): a workspace restores its saved session
@@ -90,6 +91,12 @@ terminal_insert ~
     Entering a window with a running terminal starts Terminal mode, so a
     focused terminal takes keys right away, like a tmux pane.
 
+                                                         *roost-save_interval*
+save_interval ~
+    A workspace also saves its state this often (in seconds), so a crash
+    loses little: shells that changed directory and agents started in a
+    shell are only noticed when it saves. 0 turns it off.
+
 Statusline: `require("roost").statusline` returns the workspace's name, empty
 outside a workspace. With lualine: >lua
     sections = { lualine_b = { require("roost").statusline } }
@@ -109,7 +116,12 @@ it as `roost`.
                               saved)
     roost -k <name> [--force] stop a workspace (its saved state is kept)
     roost -f <name>           forget the saved state of a stopped workspace
+    roost --nest <dir|name>   attach from inside a Neovim terminal anyway
 <
+Run from a Neovim terminal (`$NVIM` is set), roost doesn't attach a UI there:
+for the workspace you are in it says so ("already in workspace"), for another
+one it suggests switching with `<prefix>s` or |:Roost|. `--nest` attaches
+anyway. Files still open a plain nested nvim.
 A workspace is named after its directory: `proj`, then `parent-proj` when that
 is taken, then a number. A linked git worktree is `<repo>@<dir>`. Names stay
 the same for the same directory.
@@ -188,7 +200,11 @@ the window a tab of its own.
 8. SESSIONS AND RESTORE                                        *roost-restore*
 
 A workspace saves its session when it stops (`roost -k`, the last UI
-quitting, |:restart|) and restores it when it starts again. Terminals come
+quitting, |:restart|), soon after its layout or files change, and every
+`save_interval` seconds; it restores it when it starts again. A state is
+written to a temporary file and renamed into place, so a save cut short never
+leaves a broken one. If restoring fails, the state is kept as
+`<name>.vim.failed` and a warning shows once a UI attaches. Terminals come
 back as:
 
     a shell              the same shell, in its current directory

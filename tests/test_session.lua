@@ -202,4 +202,54 @@ T["hidden terminal survives a restart"] = function()
   eq(hidden, { proj })
 end
 
+local function saved(name)
+  local f = env:state_dir() .. "/" .. (name or "proj") .. ".vim"
+  return H.exists(f) and H.read(f) or ""
+end
+
+T["opening another file in a window is saved soon"] = function()
+  local proj = env:mkdir("proj")
+  H.write(proj .. "/a.txt", "a\n")
+  H.write(proj .. "/b.txt", "b\n")
+  local sock = env:ensure(proj)
+  env:lua(sock, 'vim.cmd("edit a.txt")')
+  wait_for("a.txt saved", function()
+    return H.has(saved(), "a.txt")
+  end)
+  env:lua(sock, 'vim.cmd("edit b.txt")') -- no layout change: just BufWinEnter
+  wait_for("b.txt saved", function()
+    return H.has(saved(), "b.txt")
+  end)
+  assert(not H.exists(env:state_dir() .. "/proj.vim.tmp"), "the temp file is renamed into place")
+end
+
+T["the periodic save catches a shell changing directory"] = function()
+  local proj = env:mkdir("proj")
+  vim.fn.mkdir(proj .. "/sub")
+  local r = env:roost("--ensure", proj, { env = { ROOST_TEST_SAVE_INTERVAL = "1" } })
+  local sock = vim.trim(r.stdout)
+  env:lua(sock, 'vim.cmd("terminal"); vim.fn.chansend(vim.b.terminal_job_id, "cd sub\\n")')
+  wait_for("the shell's new directory saved", function()
+    return H.has(saved(), "term://" .. proj .. "/sub//")
+  end)
+end
+
+T["a failed restore keeps the saved state and says so"] = function()
+  local proj = env:mkdir("proj")
+  H.write(proj .. "/f.txt", "hi\n")
+  local sock = env:ensure(proj)
+  env:lua(sock, 'vim.cmd("edit f.txt")')
+  env:roost("-k", "proj")
+  local file = env:state_dir() .. "/proj.vim"
+  H.write(file, H.read(file) .. "call RoostNoSuchFunction()\n")
+  -- without snacks, vim.notify echoes it (and may wait for Enter on a narrow screen)
+  local ui = env:ui(proj, { env = { ROOST_TEST_NO_SNACKS = "1" } })
+  wait_for("the warning, once a UI is attached", function()
+    return H.has(ui:text():gsub("%s+", " "), "Workspace restore failed")
+  end)
+  ui:keys("\r")
+  local messages = env:ev(sock, "execute('messages')")
+  assert(H.has(messages, "saved state kept as proj.vim.failed"), messages)
+  assert(H.has(H.read(file .. ".failed"), "RoostNoSuchFunction"), "the copy is the state as it was")
+end
 return T

@@ -10,6 +10,7 @@
 --     keys = false,            -- map the bindings below under `prefix` (normal + terminal)
 --     tabline = false,         -- set 'tabline' to the workspace tab bar
 --     terminal_insert = false, -- focusing a running terminal starts typing in it
+--     save_interval = 60,      -- seconds between periodic saves (0: off)
 --   })
 --
 -- snacks.nvim is optional: with it pickers have previews and action keys; without it
@@ -23,6 +24,7 @@ M.defaults = {
   keys = false,
   tabline = false,
   terminal_insert = false,
+  save_interval = 60, -- seconds between periodic saves of the workspace (0: off)
 }
 M.config = vim.deepcopy(M.defaults)
 M.prefix = M.config.prefix -- for which-key and other integrations

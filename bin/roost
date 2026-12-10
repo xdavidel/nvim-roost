@@ -42,7 +42,9 @@ LAST_FILE=$WS_DIR/.last
 # "$WS_DIR/" and ".sock", at most 64
 MAX_NAME=$((107 - ${#WS_DIR} - 6))
 ((MAX_NAME > 64)) && MAX_NAME=64
-# Never behave as if we were launched from inside a nvim :terminal
+# Inside a Neovim :terminal, $NVIM is that Neovim's address: attaching a UI there would
+# nest it (or show a workspace inside itself). Remember it, then don't pass it on.
+PARENT_NVIM=${NVIM-}
 unset NVIM
 
 die() {
@@ -247,8 +249,18 @@ stop() {
 }
 
 attach() {
+  if [[ -n $PARENT_NVIM && -z $NEST ]]; then
+    [[ $1 -ef $PARENT_NVIM ]] && die "already in workspace '$(basename "$1" .sock)'"
+    die "inside a Neovim terminal: switch with <prefix>s or :Roost <dir> instead (or nest it here: $PROG --nest ...)"
+  fi
   exec "$NVIM_BIN" --remote-ui --server "$1"
 }
+
+NEST=
+if [[ ${1-} == --nest ]]; then
+  NEST=1
+  shift
+fi
 
 case "${1:-}" in
   -h | --help)
@@ -259,6 +271,7 @@ $PROG <file> [args...]    plain nvim (files, flags, several arguments: not a wor
 $PROG -l                  list workspaces (attached, detached, busy, saved)
 $PROG -k <name> [--force] stop a workspace (its saved state is kept)
 $PROG -f <name>           forget the saved state of a stopped workspace
+$PROG --nest <dir|name>   attach from inside a Neovim terminal anyway
 USAGE
     ;;
   -l | --list)
@@ -276,7 +289,7 @@ USAGE
     [[ -n ${2:-} ]] || die "usage: $PROG -f <name>"
     running "$(sock_of "$2")" && die "workspace '$2' is running: stop it first ($PROG -k $2)"
     [[ -f "$STATE_DIR/$2.vim" ]] || die "no saved workspace '$2'"
-    rm -f "$STATE_DIR/$2.vim"
+    rm -f "$STATE_DIR/$2.vim" "$STATE_DIR/$2.vim.tmp" "$STATE_DIR/$2.vim.failed"
     ;;
   --ensure)
     ensure "${2-$PWD}" # an empty argument is an error, not $PWD

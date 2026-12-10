@@ -235,4 +235,41 @@ T["help names itself after the command"] = function()
   assert(vim.startswith(r.stdout, "roost "), r.stdout)
 end
 
+T["no nesting from inside a Neovim terminal"] = function()
+  local proj = env:mkdir("proj")
+  local sock = env:ensure(proj)
+  local inside = { env = { NVIM = sock } } -- what a terminal in workspace `proj` has
+  -- its own workspace: it would show the workspace inside itself
+  local r = env:roost(proj, inside)
+  eq(r.code, 1)
+  assert(H.has(r.stderr, "already in workspace 'proj'"), r.stderr)
+  -- another workspace: switch from the UI instead
+  r = env:roost(env:mkdir("other"), inside)
+  eq(r.code, 1)
+  assert(H.has(r.stderr, ":Roost <dir>") and H.has(r.stderr, "--nest"), r.stderr)
+  -- files still open the plain editor
+  H.write(env.work .. "/f.txt", "hi\n")
+  r = env:run({ "bash", H.CLI, "f.txt" }, { env = { NVIM = sock, ROOST_NVIM = "echo" } })
+  eq(vim.trim(r.stdout), "f.txt")
+end
+
+T["--nest attaches from inside a Neovim terminal anyway"] = function()
+  local other = env:ensure(env:mkdir("other"))
+  env:ui("--nest", env:mkdir("proj"), { env = { NVIM = other } })
+  wait_for("proj attached", function()
+    return env:workspaces().proj == "attached"
+  end)
+end
+
+T["forget removes leftover temp and failed copies too"] = function()
+  local proj = env:mkdir("proj")
+  env:ensure(proj)
+  env:roost("-k", "proj")
+  local base = env:state_dir() .. "/proj.vim"
+  H.write(base .. ".tmp", "")
+  H.write(base .. ".failed", "")
+  eq(env:workspaces(), { proj = "saved" }) -- they aren't workspaces
+  eq(env:roost("-f", "proj").code, 0)
+  assert(not H.exists(base .. ".tmp") and not H.exists(base .. ".failed"))
+end
 return T

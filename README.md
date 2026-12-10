@@ -78,6 +78,7 @@ Check your setup with `:checkhealth roost`; the manual is `:h roost`.
     keys = true,             -- tmux-style <prefix> bindings (normal + terminal mode)
     tabline = true,          -- workspace tab bar
     terminal_insert = true,  -- focusing a running terminal starts typing in it
+    save_interval = 60,      -- seconds between periodic saves (0: off)
   },
 }
 ```
@@ -122,7 +123,11 @@ roost <file> [args...]    plain nvim (files, flags, several arguments)
 roost -l                  list workspaces (attached, detached, busy, saved)
 roost -k <name> [--force] stop a workspace (its saved state is kept)
 roost -f <name>           forget the saved state of a stopped workspace
+roost --nest <dir|name>   attach from inside a Neovim terminal anyway
 ```
+
+From a terminal inside a workspace, `roost` won't nest a UI there: it tells you
+you're already in that workspace, or to switch with `<prefix>s` / `:Roost`.
 
 Inside Neovim: `:Roost [dir]` picks or opens a workspace, `:RoostInit` runs the
 project's `.roost.lua`.
@@ -172,6 +177,10 @@ An agent started from a shell drops back to that shell when it exits.
 
 Scrollback isn't saved; agents restore their own transcript.
 
+The state is saved when a workspace stops, soon after its layout or files
+change, and every minute (`save_interval`), so a crash loses little. If a
+restore fails, the state is kept as `<name>.vim.failed`.
+
 ## 🪝 New workspaces
 
 When a workspace starts with no saved state, roost fires `User RoostNew`
@@ -211,7 +220,7 @@ case runs in its own temporary home, so your own workspaces are never touched.
 The workspaces use a test Neovim (snacks.nvim and which-key) that loads roost
 from the working tree, so there is nothing to rebuild between edits.
 `ROOST_TEST_FILES=tests/test_ui.lua` runs one file, and
-`ROOST_TEST_FILTER=<lua pattern>` picks cases by name.
+`ROOST_TEST_FILTER='<pattern>|<pattern>'` picks cases by name (Lua patterns).
 
 CI runs `nix flake check` on every push and pull request. A daily job runs the
 suite on Neovim's master branch (`nix build -L --impure -f ci/nightly.nix`), and

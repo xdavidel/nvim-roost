@@ -220,16 +220,36 @@ function M.save()
   vim.fn.mkdir(vim.env.ROOST_STATE_DIR, "p")
   local prev = vim.v.this_session
   local file = state_file(name)
-  local ok, err = pcall(vim.cmd, "silent mksession! " .. vim.fn.fnameescape(file))
+  -- Written next to it, then renamed over it: a save cut short (killed, power loss)
+  -- never leaves a truncated state, which would look like a new workspace
+  local tmp = file .. ".tmp"
+  local ok, err = pcall(vim.cmd, "silent mksession! " .. vim.fn.fnameescape(tmp))
   vim.v.this_session = prev
   -- Rewrite here too: SessionWritePost doesn't fire when saving from VimLeavePre
   -- (autocommands don't nest)
   if ok then
-    ok, err = pcall(M.rewrite, file)
+    ok, err = pcall(M.rewrite, tmp)
+  end
+  if ok then
+    ok, err = uv.fs_rename(tmp, file)
   end
   if not ok then
+    os.remove(tmp)
     vim.notify("Workspace save failed: " .. tostring(err), vim.log.levels.WARN)
   end
+end
+
+--- Show a message once a UI is attached: a server starting headless has no screen yet.
+local function notify_ui(msg, level)
+  if #vim.api.nvim_list_uis() > 0 then
+    return vim.notify(msg, level)
+  end
+  vim.api.nvim_create_autocmd("UIEnter", {
+    once = true,
+    callback = vim.schedule_wrap(function()
+      vim.notify(msg, level)
+    end),
+  })
 end
 
 --- After sourcing a session, `:file` leaves unloaded buffers named after the new
@@ -276,7 +296,16 @@ function M.restore()
   local ok, err = pcall(vim.cmd, "silent source " .. vim.fn.fnameescape(file))
   restoring = false
   if not ok then
-    vim.notify("Workspace restore failed: " .. tostring(err), vim.log.levels.WARN)
+    -- the next save would overwrite it with what got restored: keep a copy
+    local kept = file .. ".failed"
+    uv.fs_copyfile(file, kept)
+    notify_ui(
+      ("Workspace restore failed (saved state kept as %s): %s"):format(
+        vim.fn.fnamemodify(kept, ":t"),
+        (tostring(err):gsub("%s+", " "))
+      ),
+      vim.log.levels.WARN
+    )
   end
   return true
 end
@@ -309,7 +338,7 @@ function M.setup()
   au("SessionLoadPost", "Wipe leftover terminal buffer names after loading a session", wipe_session_leftovers)
   au("VimLeavePre", "Save the workspace", M.save)
   au(
-    { "TermOpen", "TermClose", "TabNew", "TabClosed", "WinNew", "WinClosed", "DirChanged" },
+    { "TermOpen", "TermClose", "TabNew", "TabClosed", "WinNew", "WinClosed", "DirChanged", "BufWinEnter" },
     "Save the workspace soon",
     save_soon
   )
@@ -328,8 +357,11 @@ function M.setup()
   end
 
   -- Periodic save: catches terminals cd-ing around and agents starting, and crashes.
-  local periodic = uv.new_timer()
-  periodic:start(60000, 60000, vim.schedule_wrap(M.save))
+  local interval = (require("roost").config.save_interval or 0) * 1000
+  if interval > 0 then
+    local periodic = uv.new_timer()
+    periodic:start(interval, interval, vim.schedule_wrap(M.save))
+  end
 end
 
 return M

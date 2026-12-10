@@ -283,4 +283,17 @@ T["a nested nvim is not the workspace"] = function()
   eq(r.stdout, "nil")
 end
 
+T["typing roost in a workspace terminal doesn't nest the workspace in itself"] = function()
+  local ui, sock = attach()
+  ui:keys("\1c")
+  env:wait_mode(sock, "t")
+  ui:keys('bash "$ROOST_SRC/bin/roost"\r', 1000)
+  wait_for("the refusal", function()
+    return H.has(
+      env:lua(sock, 'return table.concat(vim.api.nvim_buf_get_lines(0, 0, -1, false), "")'),
+      "already in workspace 'proj'"
+    )
+  end)
+  eq(env:ev(sock, "len(nvim_list_uis())"), 1)
+end
 return T

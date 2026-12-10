@@ -99,8 +99,13 @@ UI.__index = UI
 
 local function new_ui(argv, env, cwd)
   local self = setmetatable({ output = {}, done = false }, UI)
-  -- jobstart() always sets $NVIM (to the runner's address): drop it, like a real terminal
-  local cmd = vim.list_extend({ "env", "-u", "NVIM", "TERM=xterm-256color" }, argv)
+  -- jobstart() always sets $NVIM (to the runner's address): drop it, like a real terminal,
+  -- unless the case gives one (a UI started from inside a Neovim terminal)
+  local cmd = { "env", "-u", "NVIM", "TERM=xterm-256color" }
+  if env.NVIM then
+    table.insert(cmd, "NVIM=" .. env.NVIM)
+  end
+  vim.list_extend(cmd, argv)
   self.job = vim.fn.jobstart(cmd, {
     pty = true,
     width = 80,

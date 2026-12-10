@@ -1,6 +1,6 @@
 -- Test config: roost from the working tree (ROOST_SRC), snacks.nvim and which-key from
 -- the test nvim's packpath (see flake.nix). ROOST_TEST_NO_WHICHKEY=1 hides which-key;
--- ROOST_TEST_NO_SNACKS=1 hides both.
+-- ROOST_TEST_NO_SNACKS=1 hides both. ROOST_TEST_SAVE_INTERVAL sets save_interval.
 vim.opt.rtp:prepend(vim.env.ROOST_SRC)
 vim.o.swapfile = false
 vim.o.shadafile = "NONE"
@@ -35,4 +35,10 @@ if vim.env.ROOST_TEST_HOOK == "1" then
   })
 end
 
-require("roost").setup({ prefix = "<C-a>", keys = true, tabline = true, terminal_insert = true })
+require("roost").setup({
+  prefix = "<C-a>",
+  keys = true,
+  tabline = true,
+  terminal_insert = true,
+  save_interval = tonumber(vim.env.ROOST_TEST_SAVE_INTERVAL or "60"),
+})
