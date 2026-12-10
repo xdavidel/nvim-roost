@@ -85,6 +85,11 @@ end
 
 local function check_restored(sock, proj)
   local snap = wait_restored(sock, "terminals restored")
+  -- every terminal's output in (a slow machine prints them one by one), then check
+  pcall(wait_for, "every restored terminal's output", function()
+    snap = snapshot(sock)
+    return #terms_with(snap, "FAKE-OPENCODE") > 0 and #terms_with(snap, "was running: sleep") > 0
+  end, 15000)
   eq(snap.tabs, 4)
   eq(snap.files, { "notes.txt" })
   eq(term_with(snap, "FAKE-CLAUDE args: --resume 11111111-2222-3333-4444-").cwd, proj)
@@ -135,16 +140,25 @@ T["stop and start restores everything"] = function()
   env:ensure(proj)
   local snap = wait_restored(sock, "second restore")
   term_with(snap, "FAKE-OPENCODE args: --session ses_abc")
-  local shells = vim.tbl_map(
-    function(t)
-      return t.cwd
-    end,
-    vim.tbl_filter(function(t)
-      return t.text == "bash-5.3$ "
-    end, snap.terms)
-  )
-  table.sort(shells)
-  eq(shells, { proj, proj .. "/sub" })
+  -- directories of the shells at their prompt (a slow machine may not show both yet)
+  local function shells(sn)
+    local dirs = vim.tbl_map(
+      function(t)
+        return t.cwd
+      end,
+      vim.tbl_filter(function(t)
+        return t.text == "bash-5.3$ "
+      end, sn.terms)
+    )
+    table.sort(dirs)
+    return dirs
+  end
+  local want = { proj, proj .. "/sub" }
+  pcall(wait_for, "both shells at their prompt", function()
+    snap = snapshot(sock)
+    return vim.deep_equal(shells(snap), want)
+  end, 15000)
+  eq(shells(snap), want)
   eq(#terms_with(snap, "sleep 999"), 0)
 end
 
