@@ -1,6 +1,4 @@
-# The test suite on Neovim's master branch, built with nixpkgs' own neovim-unwrapped
-# recipe (no extra flake inputs):
-#
+# The test suite on Neovim's master branch, with nixpkgs' own neovim-unwrapped recipe.
 #   nix build -L --impure -f ci/nightly.nix
 let
   roost = builtins.getFlake (toString ../.);

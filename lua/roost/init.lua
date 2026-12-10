@@ -1,73 +1,43 @@
--- Workspaces: tmux-like sessions backed by detached nvim servers (nvim 0.12+).
---
--- The `bin/roost` script owns naming, starting and listing workspaces; this module
--- only calls it, then switches the UI between servers with the builtin `:connect`.
--- Optional: tmux-style prefix bindings that work the same in normal and terminal mode,
--- a tabline, and a statusline component.
---
---   require("roost").setup({
---     prefix = "<C-a>",        -- press it twice to send it through
---     keys = false,            -- map the bindings below under `prefix` (normal + terminal)
---     tabline = false,         -- set 'tabline' to the workspace tab bar
---     terminal_insert = false, -- focusing a running terminal starts typing in it
---     save_interval = 60,      -- seconds between periodic saves (0: off)
---   })
---
--- snacks.nvim is optional: with it pickers have previews and action keys; without it
--- they use vim.ui.select / vim.ui.input. Linux only (/proc, setsid, flock).
--- See :h roost, and :checkhealth roost.
+-- Workspaces: tmux-like sessions on detached nvim servers, switched with :connect.
+-- Setup options and usage: :h roost.
 
 local M = {}
 
+-- Set by scripts/release, which also tags the commit v<version>; the flake reads it too
+M.version = "0.0.2"
+
 M.defaults = {
+  auto_attach = false,
   prefix = "<C-a>",
   keys = false,
   tabline = false,
   terminal_insert = false,
   save_interval = 60, -- seconds between periodic saves of the workspace (0: off)
+  nvim = nil, -- string or list: the command workspace servers run (default: this nvim)
 }
 M.config = vim.deepcopy(M.defaults)
 M.prefix = M.config.prefix -- for which-key and other integrations
 
--- bin/roost next to this plugin: <root>/lua/roost/init.lua -> <root>/bin/roost
-local root = vim.fn.fnamemodify(debug.getinfo(1, "S").source:sub(2), ":p:h:h:h")
-local cli = root .. "/bin/roost"
-M.cli_path = cli
+local server = require("roost.server")
+local roost_command, complete, auto_attach -- defined further down
 
---- The nvim that workspace servers run: on Nix ROOST_NVIM is the wrapped nvim (set by
---- the flake), while v:progpath is the plain binary without your config.
-function M.nvim()
-  return vim.env.ROOST_NVIM or vim.v.progpath
+local function err(msg)
+  vim.notify(msg, vim.log.levels.ERROR, { title = "roost" })
 end
 
---- Run `bin/roost` asynchronously; `on_done(stdout_lines)` runs on the main loop.
---- On failure `on_error(stderr)` runs if given, otherwise the error is shown.
-function M.cli(args, on_done, on_error)
-  local env = { ROOST_NVIM = M.nvim() }
-  vim.system(vim.list_extend({ "bash", cli }, args), { text = true, env = env }, function(res)
-    vim.schedule(function()
-      local err = vim.trim(res.stderr or "")
-      if res.code ~= 0 then
-        if on_error then
-          on_error(err)
-        else
-          vim.notify(err ~= "" and err or "roost failed", vim.log.levels.ERROR, { title = "roost" })
-        end
-        return
-      end
-      on_done(vim.split(vim.trim(res.stdout or ""), "\n", { trimempty = true }))
-    end)
-  end)
-end
-
---- Name of the workspace this nvim is serving, or nil for a plain nvim. `bin/roost` hands
---- the server ROOST_NAME and ROOST_SOCK; checking the socket keeps a plain nvim started
---- inside a workspace terminal (which inherits them) from thinking it's the workspace.
-function M.name()
-  if vim.env.ROOST_NAME and vim.env.ROOST_SOCK == vim.v.servername then
-    return vim.env.ROOST_NAME
+--- This nvim's workspace ({ name, root, sock, state_dir }), or nil in a plain nvim.
+--- The socket check rejects a g:roost that isn't this server's.
+function M.info()
+  local g = vim.g.roost
+  if type(g) == "table" and g.sock == vim.v.servername then
+    return g
   end
-  return nil
+end
+
+--- Name of the workspace this nvim is serving, or nil for a plain nvim.
+function M.name()
+  local info = M.info()
+  return info and info.name or nil
 end
 
 local function has_unsaved_work()
@@ -88,31 +58,46 @@ function M.connect(sock)
     return
   end
   if M.name() then
-    M.cli({ "--set-last", vim.v.servername }, function()
-      vim.cmd.connect(vim.fn.fnameescape(sock))
-    end)
+    server.set_last(vim.v.servername)
+    vim.cmd.connect(vim.fn.fnameescape(sock))
   elseif has_unsaved_work() then
     -- A plain nvim has no address we can come back to: don't orphan its work.
     vim.notify("Unsaved buffers or running terminals: save/close them, or :detach first", vim.log.levels.WARN)
   else
-    vim.cmd("connect! " .. vim.fn.fnameescape(sock)) -- stop this plain nvim
+    -- stop this plain nvim (0.13 does that without "!", which it no longer accepts)
+    vim.cmd((vim.fn.has("nvim-0.13") == 1 and "connect " or "connect! ") .. vim.fn.fnameescape(sock))
   end
 end
 
 --- Switch to the workspace for `dir`, starting it if needed.
 function M.open(dir)
-  M.cli({ "--ensure", dir }, function(lines)
-    M.connect(lines[1])
-  end)
+  local sock, e = server.ensure(dir)
+  if not sock then
+    return err(e)
+  end
+  M.connect(sock)
+end
+
+--- Switch to what `arg` names: a directory, a running or saved workspace, or a zoxide
+--- match (see roost.server.resolve).
+function M.open_target(arg)
+  local target = server.resolve(arg)
+  if not target then
+    return err("Not a directory or a workspace: " .. arg)
+  end
+  if target.sock then
+    return M.connect(target.sock)
+  end
+  M.open(target.dir)
 end
 
 --- Toggle to the previously used workspace (like tmux `prefix L`).
 function M.last()
-  M.cli({ "--last" }, function(lines)
-    M.connect(lines[1])
-  end, function()
-    vim.notify("No previous workspace", vim.log.levels.INFO)
-  end)
+  local sock = server.last()
+  if not sock then
+    return vim.notify("No previous workspace", vim.log.levels.INFO)
+  end
+  M.connect(sock)
 end
 
 function M.detach()
@@ -123,22 +108,17 @@ function M.detach()
   vim.cmd.detach()
 end
 
---- Running and saved workspaces: `on_done({ {name, sock?, root, state, current}, ... })`.
+--- Running and saved workspaces, as { name, sock?, root, state, current }; state is
+--- attached | detached | busy | saved. With `on_done`, it gets them too.
 function M.list(on_done)
-  M.cli({ "--list-tsv" }, function(lines)
-    local items = {}
-    for _, line in ipairs(lines) do
-      local name, sock, root, state = unpack(vim.split(line, "\t"))
-      items[#items + 1] = {
-        name = name,
-        sock = sock ~= "" and sock or nil,
-        root = root,
-        state = state, -- attached | detached | saved
-        current = sock == vim.v.servername,
-      }
-    end
+  local items = server.list()
+  for _, item in ipairs(items) do
+    item.current = item.sock ~= nil and item.sock == vim.v.servername
+  end
+  if on_done then
     on_done(items)
-  end)
+  end
+  return items
 end
 
 --- Icon and highlight for a workspace state (shared by the pickers).
@@ -216,12 +196,14 @@ function M._show_picker(items)
           if not (item and item.name) or item.current then
             return
           end
-          local verb, flag = "Stop", "-k"
-          if not item.sock then
-            verb, flag = "Forget saved", "-f"
-          end
+          local verb = item.sock and "Stop" or "Forget saved"
           if vim.fn.confirm(verb .. " workspace '" .. item.name .. "'?", "&Yes\n&No", 2) == 1 then
-            M.cli({ flag, item.name }, function() end)
+            -- in the background: stopping waits for it to save and exit
+            server.run_async(("Roost %s %s"):format(item.sock and "stop" or "forget", item.name), function(e)
+              if e then
+                err(e)
+              end
+            end)
           end
         end,
       },
@@ -422,9 +404,8 @@ end
 
 M._buf_location = buf_location
 
---- Picker over every pane (window) in every tab, plus terminals running in no window
---- (closed with <prefix>x). Matches tab names, pane titles, programs and directories;
---- picking one focuses it (a hidden terminal opens in the current window).
+--- Picker over every pane in every tab, plus terminals shown in no window.
+--- Picking one focuses it (a hidden terminal opens in the current window).
 function M.pick_pane()
   local items, shown = {}, {}
   local cur_win = vim.api.nvim_get_current_win()
@@ -498,12 +479,12 @@ function M.tabline()
 end
 
 local function hook_ctx()
-  return { name = M.name(), root = vim.env.ROOST_ROOT }
+  local info = M.info()
+  return { name = info and info.name, root = info and info.root }
 end
 
---- Run the project's `<root>/.roost.lua` (it gets { name, root } as `...`). It goes
---- through vim.secure like 'exrc': a new or changed file isn't run until you view it
---- and `:trust` it, then run it with :RoostInit.
+--- Runs the trusted `<root>/.roost.lua` with { name, root } as `...`.
+--- Untrusted (new or changed): view it, :trust it, then :RoostInit.
 function M.run_project_hook()
   local ctx = hook_ctx()
   if not ctx.name then
@@ -527,10 +508,8 @@ function M.run_project_hook()
   end
 end
 
---- A workspace started with no saved state (the first time, or after `roost -f`): fire
---- `User RoostNew` (data: { name, root }) for hooks in the config, then run the
---- project's `.roost.lua`. Both wait for the first UI: the trust prompt needs a
---- screen, and layouts should be built at its size.
+--- A workspace with no saved state: fires `User RoostNew`, then runs `.roost.lua`.
+--- Both wait for the first UI (the trust prompt needs a screen).
 function M.on_new()
   local function run()
     vim.api.nvim_exec_autocmds("User", { pattern = "RoostNew", data = hook_ctx() })
@@ -549,12 +528,8 @@ function M.statusline()
   return name and ("󰆍 " .. name) or ""
 end
 
---- <prefix> pressed in a terminal. which-key has no automatic triggers in terminal mode,
---- so this buffer-local, nowait map opens its popup for the bindings at once.
---- Without which-key the map steps aside for good in this terminal: it removes itself
---- and puts the prefix back in front of the typed keys, so the global <prefix>{key}
---- maps apply (waiting up to 'timeoutlen' for the next key). It can't read the next key
---- itself: in terminal mode that key goes to the job, not to getchar().
+--- <prefix> in a terminal: opens which-key (no auto-trigger in terminal mode); without
+--- it, unmaps itself and re-feeds the prefix (getchar() can't see terminal input).
 local function terminal_prefix()
   local ok, wk = pcall(require, "which-key")
   if ok and type(wk) == "table" then
@@ -578,6 +553,116 @@ local function which_key_group()
   else
     vim.api.nvim_create_autocmd("UIEnter", { once = true, callback = vim.schedule_wrap(add) })
   end
+end
+
+--- `nvim --headless "+Roost list" +qa` from a shell: output to stdout, errors to stderr
+--- and exit status 1.
+local function cli_mode()
+  return #vim.api.nvim_list_uis() == 0 and not M.name() and vim.tbl_contains(vim.v.argv, "--headless")
+end
+
+local function fail(msg)
+  if cli_mode() then
+    io.stderr:write("roost: " .. msg .. "\n")
+    vim.cmd("cquit 1")
+  end
+  err(msg)
+end
+
+local SUBCOMMANDS = { "list", "stop", "forget", "ensure" }
+
+function roost_command(opts)
+  -- fargs, not args: `\ ` in a path (as completion inserts it) is a space there
+  local sub = opts.fargs[1]
+  local arg = #opts.fargs > 1 and table.concat(opts.fargs, " ", 2) or nil
+  if not sub then
+    return M.pick()
+  elseif sub == "list" then
+    local items = M.list()
+    if cli_mode() then
+      for _, it in ipairs(items) do
+        io.stdout:write(table.concat({ it.name, it.sock or "", it.root, it.state }, "\t"), "\n")
+      end
+      return
+    end
+    local lines = {}
+    for _, it in ipairs(items) do
+      local icon = M.state_icon(it)
+      lines[#lines + 1] = { ("%s%-24s %-9s %s\n"):format(icon, it.name, it.state, vim.fn.fnamemodify(it.root, ":~")) }
+    end
+    return vim.api.nvim_echo(#lines > 0 and lines or { { "No workspaces" } }, true, {})
+  elseif sub == "stop" or sub == "forget" then
+    if not arg then
+      return fail(("usage: :Roost %s%s {name}"):format(sub, sub == "stop" and "[!]" or ""))
+    end
+    local ok, e
+    if sub == "stop" then
+      ok, e = server.stop(arg, opts.bang)
+    else
+      ok, e = server.forget(arg)
+    end
+    if not ok then
+      return fail(e)
+    end
+  elseif sub == "ensure" then
+    local sock, e = server.ensure(arg or vim.fn.getcwd())
+    if not sock then
+      return fail(e)
+    end
+    if cli_mode() then
+      io.stdout:write(sock, "\n")
+    else
+      vim.notify(sock)
+    end
+  else
+    M.open_target(table.concat(opts.fargs, " "))
+  end
+end
+
+--- Completion: subcommands, workspace names and directories.
+function complete(lead, line)
+  local words = vim.split(line, "%s+", { trimempty = true })
+  local nth = #words + (line:match("%s$") and 1 or 0) - 1 -- which argument is being typed
+  local names = {}
+  for _, f in ipairs(vim.fn.glob(server.ws_dir() .. "/*.sock", true, true)) do
+    names[vim.fn.fnamemodify(f, ":t:r")] = true
+  end
+  for _, f in ipairs(vim.fn.glob(server.state_dir() .. "/*.vim", true, true)) do
+    names[vim.fn.fnamemodify(f, ":t:r")] = true
+  end
+  local candidates = vim.tbl_keys(names)
+  table.sort(candidates)
+  if nth == 1 then
+    candidates =
+      vim.list_extend(vim.list_extend(vim.deepcopy(SUBCOMMANDS), candidates), vim.fn.getcompletion(lead, "dir"))
+  elseif not (nth == 2 and (words[2] == "stop" or words[2] == "forget")) then
+    return words[2] == "ensure" and vim.fn.getcompletion(lead, "dir") or {}
+  end
+  return vim.tbl_filter(function(c)
+    return vim.startswith(c, lead)
+  end, candidates)
+end
+
+--- Started as `nvim` (or `nvim <dir|name>`) in a terminal: become that workspace's UI.
+--- Not inside a Neovim terminal ($NVIM): that would nest a UI in a workspace.
+function auto_attach()
+  if M.name() or vim.env.NVIM or #vim.api.nvim_list_uis() == 0 then
+    return
+  end
+  -- text piped in (`git log | nvim`): an unnamed, modified buffer to keep (unlike a
+  -- directory listing, which is unnamed too)
+  local buf = vim.api.nvim_get_current_buf()
+  if vim.api.nvim_buf_get_name(buf) == "" and vim.bo[buf].modified then
+    return
+  end
+  local target = server.startup_target(vim.v.argv)
+  if not target then
+    return
+  end
+  if target.sock then
+    return M.connect(target.sock)
+  end
+  M.open(target.dir)
 end
 
 function M.setup(opts)
@@ -615,12 +700,33 @@ function M.setup(opts)
   end
 
   vim.api.nvim_create_user_command("Roost", function(opts)
-    if opts.args == "" then
-      M.pick()
-    else
-      M.open(vim.fn.fnamemodify(opts.args, ":p"))
+    local ok, e = pcall(roost_command, opts)
+    if not ok then
+      fail(tostring(e)) -- from a shell: exit status 1, not a Vim error with status 0
     end
-  end, { nargs = "?", complete = "dir", desc = "Pick or open a workspace" })
+  end, {
+    nargs = "*",
+    bang = true,
+    complete = complete,
+    desc = "Pick, open, list, stop or forget workspaces",
+  })
+  if M.name() and vim.fn.has("nvim-0.13") == 1 then
+    -- 0.13's :connect stops the server it leaves unless the UI is detachable
+    vim.api.nvim_create_autocmd("UIEnter", {
+      group = vim.api.nvim_create_augroup("roost_detachable", { clear = true }),
+      desc = "Keep the workspace running when its UI switches away",
+      callback = function()
+        pcall(vim.api.nvim_chan_set, vim.v.event.chan, { detach = true })
+      end,
+    })
+  end
+  if M.config.auto_attach and vim.v.vim_did_enter == 0 then
+    vim.api.nvim_create_autocmd("UIEnter", {
+      once = true,
+      desc = "Open the workspace this nvim was started for",
+      callback = vim.schedule_wrap(auto_attach),
+    })
+  end
   vim.api.nvim_create_user_command("RoostInit", M.run_project_hook, { desc = "Run the project's .roost.lua" })
 
   if M.config.terminal_insert then

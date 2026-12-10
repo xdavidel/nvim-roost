@@ -1,0 +1,66 @@
+#!/usr/bin/env bash
+# Bumps M.version, commits "Release v<version>" and tags it; never pushes.
+# scripts/release --help for usage.
+set -euo pipefail
+
+die() {
+  printf 'release: %s\n' "$*" >&2
+  exit 1
+}
+
+usage="usage: scripts/release [--dry-run] fix|feature|breaking|MAJOR.MINOR.PATCH"
+if [[ ${1-} == -h || ${1-} == --help ]]; then
+  cat <<'USAGE'
+usage: scripts/release [--dry-run] <what>
+  fix | bugfix | patch       1.4.2 -> 1.4.3
+  feature | feat | minor     1.4.2 -> 1.5.0
+  breaking | major           1.4.2 -> 2.0.0   (before 1.0: 0.4.2 -> 0.5.0)
+  1.2.3                      that version
+Refuses with uncommitted changes, an existing tag, or a version that isn't newer.
+--dry-run only prints what the new version would be.
+USAGE
+  exit 0
+fi
+dry_run=
+if [[ ${1-} == --dry-run ]]; then
+  dry_run=1
+  shift
+fi
+(($# == 1)) || die "$usage"
+
+cd "$(git rev-parse --show-toplevel)"
+file=lua/roost/init.lua
+cur=$(sed -n 's/^M\.version = "\(.*\)"$/\1/p' "$file")
+[[ $cur =~ ^([0-9]+)\.([0-9]+)\.([0-9]+)$ ]] || die "no M.version = \"X.Y.Z\" line in $file"
+major=${BASH_REMATCH[1]} minor=${BASH_REMATCH[2]} patch=${BASH_REMATCH[3]}
+
+case $1 in
+  fix | bugfix | patch) new="$major.$minor.$((patch + 1))" ;;
+  feature | feat | minor) new="$major.$((minor + 1)).0" ;;
+  breaking | major)
+    if ((major == 0)); then
+      new="0.$((minor + 1)).0" # before 1.0, breaking changes bump the minor version
+    else
+      new="$((major + 1)).0.0"
+    fi
+    ;;
+  *)
+    [[ $1 =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]] || die "$usage"
+    new=$1
+    ;;
+esac
+
+[[ $cur != "$new" && $(printf '%s\n%s\n' "$cur" "$new" | sort -V | tail -n1) == "$new" ]] ||
+  die "$new is not newer than the current $cur"
+git rev-parse -q --verify "refs/tags/v$new" >/dev/null && die "tag v$new already exists"
+if [[ -n $dry_run ]]; then
+  printf '%s -> %s\n' "$cur" "$new"
+  exit 0
+fi
+[[ -z $(git status --porcelain) ]] || die "uncommitted changes: commit or stash them first"
+
+sed -i "s/^M\.version = \".*\"$/M.version = \"$new\"/" "$file"
+git commit -q -m "Release v$new" -- "$file"
+git tag -a "v$new" -m "roost.nvim v$new"
+"$(dirname "$0")/check-tag" "v$new"
+printf 'Released v%s (%s -> %s): committed and tagged, not pushed.\n' "$new" "$cur" "$new"

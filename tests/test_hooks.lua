@@ -45,8 +45,8 @@ T["project file runs once trusted, and only for new workspaces"] = function()
 
   -- trusted now: a new start (after forgetting the state) runs it without asking
   ui:close()
-  env:roost("-k", "proj")
-  env:roost("-f", "proj")
+  env:roost("stop", "proj")
+  env:roost("forget", "proj")
   ui = env:ui(proj)
   wait_ev(sock, "get(g:, 'hook_runs', 0)", 1, "ran without prompt")
   assert(not H.has(screen(ui), "untrusted"))
@@ -54,7 +54,7 @@ T["project file runs once trusted, and only for new workspaces"] = function()
 
   -- restored from saved state: not a new workspace, the file doesn't run
   ui:close()
-  env:roost("-k", "proj")
+  env:roost("stop", "proj")
   env:ui(proj)
   wait_ev(sock, "tabpagenr('$')", 2, "restored layout")
   eq(env:ev(sock, "get(g:, 'hook_runs', 0)"), 0)

@@ -263,7 +263,7 @@ end
 
 T["workspace from a plain nvim"] = function()
   local d = env:mkdir("a")
-  local ui = env:ui({ argv = { H.TEST_NVIM } }) -- not started through roost
+  local ui = env:ui({ argv = { H.TEST_NVIM, "notes.txt" } }) -- a file: a plain editor
   ui:drain(1500)
   ui:keys((":Roost %s\r"):format(d), 500)
   local sock = env:sock("a")
@@ -276,24 +276,35 @@ end
 
 T["a nested nvim is not the workspace"] = function()
   local sock = env:ensure(env:mkdir("a"))
+  -- what a workspace terminal passes on: its address, not its identity
   local r = env:run(
     { H.TEST_NVIM, "--headless", "-c", "lua io.stdout:write(tostring(require('roost').name()))", "-c", "qa!" },
-    { env = { ROOST_NAME = "a", ROOST_SOCK = sock } }
+    { env = { NVIM = sock } }
   )
   eq(r.stdout, "nil")
 end
 
-T["typing roost in a workspace terminal doesn't nest the workspace in itself"] = function()
+T["typing nvim in a workspace terminal doesn't nest the workspace in itself"] = function()
   local ui, sock = attach()
   ui:keys("\1c")
   env:wait_mode(sock, "t")
-  ui:keys('bash "$ROOST_SRC/bin/roost"\r', 1000)
-  wait_for("the refusal", function()
-    return H.has(
-      env:lua(sock, 'return table.concat(vim.api.nvim_buf_get_lines(0, 0, -1, false), "")'),
-      "already in workspace 'proj'"
-    )
+  -- a plain nvim starts in the terminal instead
+  ui:keys('"$ROOST_TEST_NVIM" -c "set ft=nested-editor"\r', 1500)
+  wait_for("a nested editor in the terminal", function()
+    local job = env:ev(sock, "jobpid(&channel)")
+    return H.has(env:run({ "pgrep", "-af", "-P", tostring(job) }).stdout, "nested-editor")
   end)
   eq(env:ev(sock, "len(nvim_list_uis())"), 1)
+  eq(env:workspaces(), { proj = "attached" })
+end
+T["text piped into nvim keeps it a plain editor"] = function()
+  local proj = env:mkdir("proj")
+  local ui = env:ui({ argv = { "sh", "-c", 'echo piped-text | exec "$ROOST_TEST_NVIM"' }, cwd = proj })
+  wait_for("the piped text shown", function()
+    return H.has(ui:text(), "piped-text")
+  end)
+  ui:drain(1000)
+  assert(not ui:exited(), "it is still a running editor")
+  eq(env:workspaces(), {})
 end
 return T

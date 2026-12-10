@@ -1,4 +1,5 @@
--- bin/roost: starting, naming, listing, stopping and forgetting workspaces.
+-- roost.server through :Roost: starting, naming, listing, stopping and forgetting
+-- workspaces, and which nvim command lines open one.
 local H = require("helpers")
 local eq, wait_for = H.eq, H.wait_for
 
@@ -26,17 +27,19 @@ end
 T["stop saves state and forget removes it"] = function()
   local proj = env:mkdir("proj")
   env:ensure(proj)
-  eq(env:roost("-k", "proj").code, 0)
+  eq(env:roost("stop", "proj").code, 0)
   eq(env:workspaces(), { proj = "saved" })
   local state = env:state_dir() .. "/proj.vim"
   eq(vim.split(H.read(state), "\n")[1], '" roost-root: ' .. proj)
 
   env:ensure(proj)
-  local r = env:roost("-f", "proj")
+  local r = env:roost("forget", "proj")
   eq(r.code, 1)
   assert(H.has(r.stderr, "is running: stop it first"), r.stderr)
-  env:roost("-k", "proj")
-  eq(env:roost("-f", "proj").code, 0)
+  r = env:roost("stop", "proj")
+  eq({ r.code, r.stderr }, { 0, "" })
+  r = env:roost("forget", "proj")
+  eq({ r.code, r.stderr }, { 0, "" })
   eq(env:workspaces(), {})
 end
 
@@ -44,11 +47,12 @@ T["stop refuses unsaved changes unless forced"] = function()
   local proj = env:mkdir("proj")
   local sock = env:ensure(proj)
   env:lua(sock, 'vim.cmd.edit("f.txt"); vim.api.nvim_buf_set_lines(0, 0, -1, false, {"hello"})')
-  local r = env:roost("-k", "proj")
+  local r = env:roost("stop", "proj")
   eq(r.code, 1)
   assert(H.has(r.stderr, "workspace 'proj' has unsaved changes (f.txt)"), r.stderr)
   eq(env:workspaces(), { proj = "detached" })
-  eq(env:roost("-k", "proj", "--force").code, 0)
+  local forced = env:roost("stop!", "proj")
+  eq({ forced.code, forced.stderr }, { 0, "" })
   eq(env:workspaces(), { proj = "saved" })
 end
 
@@ -65,8 +69,8 @@ T["names"] = function()
   eq(name("c/x/proj"), "x-proj-2") -- stable
   eq(name("y/proj"), "y-proj")
   -- a directory keeps its name after the other one is forgotten
-  env:roost("-k", "proj")
-  env:roost("-f", "proj")
+  env:roost("stop", "proj")
+  env:roost("forget", "proj")
   eq(name("y/proj"), "y-proj")
 end
 
@@ -109,7 +113,7 @@ T["busy server is listed busy, not replaced"] = function()
   vim.wait(500)
   eq(env:workspaces(), { proj = "busy" })
   assert(H.exists(sock))
-  eq(vim.trim(env:roost("--ensure", proj).stdout), sock)
+  eq(vim.trim(env:roost("ensure", proj).stdout), sock)
   wait_for("the server to be free", function()
     return env:ev(sock, "getpid()")
   end, 10000)
@@ -133,65 +137,97 @@ T["concurrent starts give one server"] = function()
   for _ = 1, 4 do
     table.insert(
       procs,
-      vim.system({ "bash", H.CLI, "--ensure", proj }, { env = env.env, clear_env = true, cwd = env.work, text = true })
+      vim.system(
+        { H.TEST_NVIM, "--headless", "+Roost ensure " .. proj, "+qa!" },
+        { env = env.env, clear_env = true, cwd = env.work, text = true }
+      )
     )
   end
   local socks = {}
   for _, p in ipairs(procs) do
-    socks[vim.trim(p:wait(30000).stdout or "")] = true
+    local r = p:wait(30000)
+    local sock = vim.trim(r.stdout or "")
+    -- the error when there's no socket (stderr alone may hold unrelated startup noise)
+    socks[sock ~= "" and sock or ("error: " .. vim.trim(r.stderr or ""))] = true
   end
   eq(H.keys(socks), { env:sock("proj") })
   local servers = env:run({ "pgrep", "-fc", "--", "--listen " .. env:sock("proj") })
   eq(vim.trim(servers.stdout), "1")
 end
 
-T["broken nvim never drops live sockets"] = function()
-  env:ensure(env:mkdir("a"))
-  env:ensure(env:mkdir("b"))
-  local r = env:roost("-l", { env = { ROOST_NVIM = "/nonexistent/nvim" } })
-  eq(r.code, 1)
-  assert(H.has(r.stderr, "could not query") and H.has(r.stderr, "exit 127"), r.stderr)
-  eq(H.keys(env:workspaces()), { "a", "b" })
-end
-
 T["failed start gives one clean error"] = function()
-  local r = env:roost(env:mkdir("proj"), { env = { ROOST_NVIM = "false" } })
+  local r = env:roost("ensure", env:mkdir("proj"), { env = { ROOST_TEST_SERVER_NVIM = "false" } })
   eq(r.code, 1)
   eq(vim.trim(r.stderr), "roost: workspace 'proj' did not start")
 end
 
 T["ensure rejects an empty directory argument"] = function()
-  local r = env:roost("--ensure", "")
-  eq(r.code, 1)
-  assert(H.has(r.stderr, "no directory given"), r.stderr)
+  local r = env:run({
+    H.TEST_NVIM,
+    "--headless",
+    "-c",
+    [[lua io.stdout:write(select(2, require("roost.server").ensure("")))]],
+    "+qa!",
+  })
+  eq(r.stdout, "no directory given")
+  -- without a directory, :Roost ensure means the current one
+  eq(vim.trim(env:roost("ensure", { cwd = env:mkdir("here") }).stdout), env:sock("here"))
 end
 
-T["files and flags open the plain editor"] = function()
+T["which nvim command lines open a workspace"] = function()
   H.write(env.work .. "/f.txt", "hi\n")
-  env:mkdir("dir")
-  for _, args in ipairs({
-    { "f.txt" },
-    { "+3", "f.txt" },
-    { "new.txt" },
-    { "sub/new" },
-    { "-v" },
-    { "a", "b" },
-    { "nomatch" },
-  }) do
-    local r = env:run(vim.list_extend({ "bash", H.CLI }, args), { env = { ROOST_NVIM = "echo" } })
-    eq(vim.trim(r.stdout), table.concat(args, " "))
+  local dir = env:mkdir("dir")
+  local proj = env:mkdir("proj")
+  env:ensure(proj)
+  env:roost("stop", "proj") -- a saved workspace, opened by name
+  local running = env:ensure(env:mkdir("elsewhere/live")) -- a running one (a directory of that name here would win)
+  local dotted = env:ensure(env:mkdir("elsewhere/my.app")) -- a name that looks like a file
+  local cases = {
+    { { "nvim" }, { dir = env.work } }, -- the current directory
+    { { "nvim", "dir" }, { dir = dir } },
+    { { "nvim", dir .. "/" }, { dir = dir } },
+    { { "nvim", "proj" }, { dir = proj } },
+    { { "nvim", "live" }, { sock = running } },
+    { { "nvim", "my.app" }, { sock = dotted } },
+    -- how a wrapped nvim starts (Nix): still the same
+    { { "nvim", "--embed", "--cmd", "set rtp^=x", "-u", "rc.lua", "--startuptime", "/tmp/s", "dir" }, { dir = dir } },
+    -- files, new files, flags and several arguments: the plain editor
+    { { "nvim", "f.txt" }, vim.NIL },
+    { { "nvim", "new.txt" }, vim.NIL },
+    { { "nvim", "sub/new" }, vim.NIL },
+    { { "nvim", "nomatch" }, vim.NIL },
+    { { "nvim", "+3", "f.txt" }, vim.NIL },
+    { { "nvim", "-d", "a", "b" }, vim.NIL },
+    { { "nvim", "-c", "echo", "dir" }, vim.NIL },
+    { { "nvim", "dir", "proj" }, vim.NIL },
+    { { "nvim", "--", "dir" }, { dir = dir } },
+  }
+  local argvs = vim.tbl_map(function(c)
+    return c[1]
+  end, cases)
+  local r = env:run({
+    H.TEST_NVIM,
+    "--headless",
+    "-c",
+    "lua local s = require('roost.server') local out = {} "
+      .. "for i, argv in ipairs(vim.json.decode(vim.env.ARGVS)) do out[i] = s.startup_target(argv) or vim.NIL end "
+      .. "io.stdout:write(vim.json.encode(out))",
+    "+qa!",
+  }, { env = { ARGVS = vim.json.encode(argvs) } })
+  local got = vim.json.decode(r.stdout)
+  for i, c in ipairs(cases) do
+    eq({ argv = c[1], target = got[i] }, { argv = c[1], target = c[2] })
   end
-  eq(env:workspaces(), {})
 end
 
 T["appnames are kept apart"] = function()
   local proj = env:mkdir("proj")
   local other = { env = { NVIM_APPNAME = "other" } }
   local a = env:ensure(proj)
-  local b = vim.trim(env:roost("--ensure", proj, other).stdout)
+  local b = vim.trim(env:roost("ensure", proj, other).stdout)
   assert(vim.endswith(a, "/roost/nvim/proj.sock"), a)
   assert(vim.endswith(b, "/roost/other/proj.sock"), b)
-  env:roost("-k", "proj", other)
+  env:roost("stop", "proj", other)
   assert(H.exists(env.base .. "/state/other/roost/proj.vim"))
 end
 
@@ -200,7 +236,7 @@ T["old state dir is migrated and old headers restore"] = function()
   H.write(proj .. "/f.txt", "hi\n")
   local sock = env:ensure(proj)
   env:ev(sock, "execute('edit f.txt')")
-  env:roost("-k", "proj")
+  eq(env:roost("stop", "proj").stderr, "")
   local state = env:state_dir() .. "/proj.vim"
   local saved = H.read(state)
   for _, header in ipairs({ "vis-root", "nvs-root" }) do
@@ -215,7 +251,7 @@ T["old state dir is migrated and old headers restore"] = function()
     wait_for(header .. " state restored", function()
       return env:ev(sock, "expand('%:t')") == "f.txt"
     end)
-    env:roost("-k", "proj")
+    eq(env:roost("stop", "proj").stderr, "")
     assert(vim.startswith(H.read(state), '" roost-root:'))
   end
 end
@@ -229,47 +265,41 @@ T["empty state file starts cleanly"] = function()
   eq(env:ev(sock, "execute('messages')"), "")
 end
 
-T["help names itself after the command"] = function()
-  local r = env:roost("--help")
-  eq(r.code, 0)
-  assert(vim.startswith(r.stdout, "roost "), r.stdout)
-end
-
-T["no nesting from inside a Neovim terminal"] = function()
+T["nvim in a Neovim terminal stays a plain editor"] = function()
   local proj = env:mkdir("proj")
   local sock = env:ensure(proj)
-  local inside = { env = { NVIM = sock } } -- what a terminal in workspace `proj` has
-  -- its own workspace: it would show the workspace inside itself
-  local r = env:roost(proj, inside)
-  eq(r.code, 1)
-  assert(H.has(r.stderr, "already in workspace 'proj'"), r.stderr)
-  -- another workspace: switch from the UI instead
-  r = env:roost(env:mkdir("other"), inside)
-  eq(r.code, 1)
-  assert(H.has(r.stderr, ":Roost <dir>") and H.has(r.stderr, "--nest"), r.stderr)
-  -- files still open the plain editor
-  H.write(env.work .. "/f.txt", "hi\n")
-  r = env:run({ "bash", H.CLI, "f.txt" }, { env = { NVIM = sock, ROOST_NVIM = "echo" } })
-  eq(vim.trim(r.stdout), "f.txt")
-end
-
-T["--nest attaches from inside a Neovim terminal anyway"] = function()
-  local other = env:ensure(env:mkdir("other"))
-  env:ui("--nest", env:mkdir("proj"), { env = { NVIM = other } })
-  wait_for("proj attached", function()
-    return env:workspaces().proj == "attached"
-  end)
+  -- what a terminal in workspace `proj` has: the workspace would show inside itself
+  local ui = env:ui(proj, { env = { NVIM = sock } })
+  ui:drain(1500)
+  assert(not ui:exited(), "it is still a running editor")
+  eq(env:workspaces(), { proj = "detached" })
 end
 
 T["forget removes leftover temp and failed copies too"] = function()
   local proj = env:mkdir("proj")
   env:ensure(proj)
-  env:roost("-k", "proj")
+  env:roost("stop", "proj")
   local base = env:state_dir() .. "/proj.vim"
   H.write(base .. ".tmp", "")
   H.write(base .. ".failed", "")
   eq(env:workspaces(), { proj = "saved" }) -- they aren't workspaces
-  eq(env:roost("-f", "proj").code, 0)
+  eq(env:roost("forget", "proj").code, 0)
   assert(not H.exists(base .. ".tmp") and not H.exists(base .. ".failed"))
+end
+T["a server slow to start is not a failed start"] = function()
+  local proj = env:mkdir("proj")
+  local r = env:roost("ensure", proj, { env = { ROOST_TEST_SLOW_START = "7" }, timeout = 60000 })
+  eq({ r.code, r.stderr }, { 0, "" })
+  eq(vim.trim(r.stdout), env:sock("proj"))
+  wait_for("it answers once started", function()
+    return env:workspaces().proj == "detached"
+  end, 15000)
+end
+
+T["paths with spaces"] = function()
+  local dir = env:mkdir("My Projects")
+  local r = env:roost("ensure", dir)
+  eq({ r.code, r.stderr }, { 0, "" })
+  eq(env:lua(vim.trim(r.stdout), "return vim.fn.getcwd()"), dir)
 end
 return T

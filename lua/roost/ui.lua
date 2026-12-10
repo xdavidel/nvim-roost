@@ -1,6 +1,5 @@
--- Pickers, prompts, floats and zoom: snacks.nvim when it is installed, otherwise
--- Neovim's own vim.ui.select / vim.ui.input (which pickers like telescope or fzf-lua
--- may replace) and plain windows.
+-- Pickers, prompts, floats and zoom: snacks.nvim if installed, else vim.ui.select /
+-- vim.ui.input and plain windows.
 
 local M = {}
 

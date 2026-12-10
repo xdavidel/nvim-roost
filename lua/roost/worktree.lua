@@ -1,18 +1,12 @@
--- Git worktrees as workspaces, through worktrunk (`wt`).
---
--- A picker over `wt list --branches`: picking a worktree switches to its workspace;
--- picking a branch (or typing a new name) runs `wt switch [--create]` first, so
--- worktrunk's hooks run (install deps, copy .env, ...). `wt` runs in a floating
--- terminal so its approval prompts and hook output are visible; on success the float
--- closes and the worktree opens as a workspace (named <repo>@<dir> by bin/roost).
+-- Git worktrees as workspaces through worktrunk (`wt`); `wt` runs in a float so its
+-- prompts and hooks are visible (see :h roost-worktrees).
 
 local M = {}
 
 local ws = require("roost")
 
---- Run `cmd` in a floating terminal in `cwd`. On success close it and call `on_success`;
---- on failure keep it open (q closes it) so the error stays readable. `on_exit` runs
---- either way, after `on_success`.
+--- Runs `cmd` in a floating terminal: on success closes it and calls `on_success`,
+--- on failure keeps it open (q closes it). `on_exit` runs either way.
 local function run_float(title, cmd, cwd, on_success, on_exit)
   local buf, win = require("roost.ui").float(title)
   vim.api.nvim_buf_call(buf, function()
@@ -91,14 +85,20 @@ local function drop_workspace(item)
   if not w then
     return
   end
+  -- in the background: stopping waits for the workspace to save and exit
+  local server = require("roost.server")
   local function forget()
-    ws.cli({ "-f", w.name }, function() end)
+    server.run_async("Roost forget " .. w.name, function() end)
   end
-  if w.sock then
-    ws.cli({ "-k", w.name }, forget)
-  else
+  if not w.sock then
+    return forget()
+  end
+  server.run_async("Roost stop " .. w.name, function(e)
+    if e then
+      return vim.notify(e, vim.log.levels.WARN, { title = "roost" })
+    end
     forget()
-  end
+  end)
 end
 
 local function remove(item, cwd)
@@ -161,7 +161,7 @@ function M.pick(opts)
             path = wt and wt.path,
             main = wt and wt.main,
             symbols = type(it.display) == "table" and it.display.symbols or "",
-            -- bin/roost keeps roots with symlinks resolved (pwd -P)
+            -- workspace roots have symlinks resolved
             workspace = wt and by_root[vim.uv.fs_realpath(wt.path) or wt.path],
           }
         end

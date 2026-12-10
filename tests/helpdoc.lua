@@ -1,6 +1,5 @@
--- Checks doc/roost.txt: its tags generate (no duplicates), every |link| has a tag in
--- it or in Neovim's help, lines fit 78 columns, and :help finds it.
---   nvim --headless --clean -l tests/helpdoc.lua
+-- Checks doc/roost.txt: tags, |links|, 78 columns, :help finds it.
+-- nvim --headless --clean -l tests/helpdoc.lua
 local doc = vim.fn.fnamemodify(debug.getinfo(1, "S").source:sub(2), ":p:h:h") .. "/doc/roost.txt"
 local tmp = vim.fn.tempname()
 vim.fn.mkdir(tmp .. "/doc", "p")

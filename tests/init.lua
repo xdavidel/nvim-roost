@@ -1,7 +1,11 @@
--- Test config: roost from the working tree (ROOST_SRC), snacks.nvim and which-key from
--- the test nvim's packpath (see flake.nix). ROOST_TEST_NO_WHICHKEY=1 hides which-key;
--- ROOST_TEST_NO_SNACKS=1 hides both. ROOST_TEST_SAVE_INTERVAL sets save_interval.
+-- Test config: roost from ROOST_SRC; ROOST_TEST_NO_WHICHKEY/NO_SNACKS hide plugins,
+-- ROOST_TEST_SAVE_INTERVAL/SERVER_NVIM/SLOW_START tune the servers.
 vim.opt.rtp:prepend(vim.env.ROOST_SRC)
+
+-- a workspace server that is slow to start: listening, but busy (like a big restore)
+if vim.env.ROOST_TEST_SLOW_START and vim.g.roost then
+  vim.uv.sleep(tonumber(vim.env.ROOST_TEST_SLOW_START) * 1000)
+end
 vim.o.swapfile = false
 vim.o.shadafile = "NONE"
 
@@ -36,9 +40,11 @@ if vim.env.ROOST_TEST_HOOK == "1" then
 end
 
 require("roost").setup({
+  auto_attach = true,
   prefix = "<C-a>",
   keys = true,
   tabline = true,
   terminal_insert = true,
   save_interval = tonumber(vim.env.ROOST_TEST_SAVE_INTERVAL or "60"),
+  nvim = vim.env.ROOST_TEST_SERVER_NVIM, -- default: this nvim
 })

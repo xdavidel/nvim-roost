@@ -17,9 +17,8 @@ local function open_picker(ui, sock)
   end)
 end
 
---- Types `text` into the open picker and waits until it has filtered: the selected item
---- is `want` (a label), or there is none (nil). Keys pressed before that would act on
---- the old selection.
+--- Types `text` and waits for the picker to filter (selected: `want`, nil for none);
+--- keys pressed earlier would act on the old selection.
 local function search(ui, sock, text, want)
   ui:keys(text)
   wait_for("picker filtered to " .. text, function()
@@ -77,7 +76,7 @@ T["create, switch, remove and merge"] = function()
   wait_for("newbr removed", function()
     return env:worktrees(repo).newbr == nil
   end, 20000)
-  wait_state("app@newbr", nil, "its workspace dropped")
+  wait_state("app@newbr", nil, "its workspace dropped", 20000) -- stopped in the background
 
   -- <A-m>: merge feature into main, then remove it
   env:git(env:worktrees(repo).feature, "commit", "--allow-empty", "-qm", "feature work")
@@ -88,7 +87,7 @@ T["create, switch, remove and merge"] = function()
     return env:worktrees(repo).feature == nil
   end, 30000)
   assert(H.has(env:git(repo, "log", "--oneline", "-3", "main"), "feature work"))
-  wait_state("app@feature", nil, "its workspace dropped")
+  wait_state("app@feature", nil, "its workspace dropped", 20000)
   eq(env:ev(main, "v:errmsg"), "")
 end
 

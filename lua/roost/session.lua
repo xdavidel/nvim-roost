@@ -1,16 +1,5 @@
--- Workspace persistence: save layout + terminals with :mksession, restore on start.
---
--- Terminal buffers are saved as `term://{cwd}//{pid}:{cmd}` names, and opening such a
--- name runs {cmd} in {cwd}. A SessionWritePost hook rewrites each of them into a
--- *restore* command, so every session written in a workspace (ours, and the one the
--- builtin :restart writes) brings terminals back sensibly:
---   idle shell          -> the shell, in its current directory
---   claude / opencode   -> resumed (`claude --resume <id>`, `opencode --session <id>`),
---                          then a shell when it exits if it was started from one
---   other command       -> a shell that tells what was running (never re-run blindly),
---                          whether it ran inside a shell or as the terminal's own job
---   exited terminal     -> a shell where it was
--- Scrollback is not saved; agents restore their own transcript.
+-- Saves a workspace with :mksession and restores it on start; terminals come back as
+-- restore commands (see :h roost-restore).
 
 local M = {}
 
@@ -194,9 +183,10 @@ function M.rewrite(file)
     end
     lines[i] = line
   end
-  if vim.env.ROOST_ROOT then
+  local info = require("roost").info()
+  if info then
     -- idempotent: save() rewrites explicitly, SessionWritePost may run it again
-    local header = ROOT_PREFIX .. vim.env.ROOST_ROOT
+    local header = ROOT_PREFIX .. info.root
     if vim.startswith(lines[1] or "", ROOT_PREFIX) then
       lines[1] = header
     else
@@ -206,20 +196,20 @@ function M.rewrite(file)
   vim.fn.writefile(lines, file)
 end
 
-local function state_file(name)
-  return vim.env.ROOST_STATE_DIR .. "/" .. name .. ".vim" -- dir chosen by bin/roost
+local function state_file(info)
+  return info.state_dir .. "/" .. info.name .. ".vim"
 end
 
 local restoring = false
 
 function M.save()
-  local name = require("roost").name()
-  if not name or not vim.env.ROOST_ROOT or not vim.env.ROOST_STATE_DIR or restoring then
+  local info = require("roost").info()
+  if not info or restoring then
     return
   end
-  vim.fn.mkdir(vim.env.ROOST_STATE_DIR, "p")
+  vim.fn.mkdir(info.state_dir, "p")
   local prev = vim.v.this_session
-  local file = state_file(name)
+  local file = state_file(info)
   -- Written next to it, then renamed over it: a save cut short (killed, power loss)
   -- never leaves a truncated state, which would look like a new workspace
   local tmp = file .. ".tmp"
@@ -239,6 +229,7 @@ function M.save()
   end
 end
 
+--- Show a message once a UI is attached: a server starting headless has no screen yet.
 --- Show a message once a UI is attached: a server starting headless has no screen yet.
 local function notify_ui(msg, level)
   if #vim.api.nvim_list_uis() > 0 then
@@ -273,23 +264,17 @@ end
 --- Restore the saved state. Returns true if it did, false if there is none (a new
 --- workspace), nil when restoring doesn't apply.
 function M.restore()
-  local name = require("roost").name()
+  local info = require("roost").info()
   -- :restart restores its own (rewritten) session; explicit files mean "not this time"
-  if not name or vim.v.startreason ~= "normal" or vim.fn.argc() > 0 then
+  if not info or vim.v.startreason ~= "normal" or vim.fn.argc() > 0 then
     return nil
   end
-  local file = state_file(name)
+  local file = state_file(info)
   if vim.fn.filereadable(file) == 0 then
     return false
   end
-  -- vis-root / nvs-root: states saved under this project's earlier names
-  -- (an empty file: a save was interrupted)
-  local first = vim.fn.readfile(file, "", 1)[1] or ""
-  local kind, root = first:match('^" (%a+)%-root: (.*)$')
-  if not (kind == "roost" or kind == "vis" or kind == "nvs") then
-    root = nil
-  end
-  if root ~= vim.env.ROOST_ROOT then
+  -- a state for another directory (or without a header): not ours
+  if require("roost.server").state_root(file) ~= info.root then
     return false
   end
   restoring = true
@@ -336,6 +321,7 @@ function M.setup()
     end
   end)
   au("SessionLoadPost", "Wipe leftover terminal buffer names after loading a session", wipe_session_leftovers)
+
   au("VimLeavePre", "Save the workspace", M.save)
   au(
     { "TermOpen", "TermClose", "TabNew", "TabClosed", "WinNew", "WinClosed", "DirChanged", "BufWinEnter" },

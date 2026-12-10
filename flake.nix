@@ -8,12 +8,11 @@
     nixpkgs,
   }: let
     lib = nixpkgs.lib;
-    # Linux only (/proc, setsid, flock)
+    # Linux only (/proc)
     forAllSystems = lib.genAttrs (lib.filter (lib.hasSuffix "-linux") lib.systems.flakeExposed);
 
-    # What the tests run with (tests/minit.lua), for a given Neovim: mini.test, a test nvim
-    # with snacks.nvim and which-key for the workspaces, which loads tests/init.lua (roost
-    # itself comes from the working tree), and the tools bin/roost and the tests call.
+    # What the tests need, for a given Neovim: mini.test, a test nvim with snacks.nvim and
+    # which-key (it loads tests/init.lua), and the tools the tests call.
     testing = pkgs: neovim: {
       ROOST_TEST_NVIM = "${pkgs.wrapNeovim neovim {
         configure = {
@@ -26,7 +25,6 @@
         neovim # runs the suite
         bashInteractive
         coreutils
-        util-linux
         procps
         gawk
         gnugrep
@@ -36,6 +34,13 @@
         worktrunk
       ];
     };
+
+    # M.version in lua/roost/init.lua (scripts/release sets it, and tags the commit)
+    roostVersion = let
+      lines = lib.splitString "\n" (builtins.readFile ./lua/roost/init.lua);
+      matches = map (builtins.match ''M\.version = "([^"]+)"'') lines;
+    in
+      builtins.head (lib.findFirst (m: m != null) (throw "no M.version in lua/roost/init.lua") matches);
 
     # The test suite as a derivation (ci/nightly.nix runs it on Neovim's master branch)
     tests = {
@@ -49,7 +54,7 @@
         inherit (t) ROOST_TEST_NVIM ROOST_MINI_TEST;
       } ''
         cp -r ${self} src && chmod -R u+w src && cd src
-        patchShebangs tests/bin
+        patchShebangs tests/bin scripts .githooks
         export HOME=$TMPDIR
         nvim --version | head -1
         # each case has its own time limit (tests/helpers.lua); this caps the whole run
@@ -68,25 +73,16 @@
       # home-manager's programs.neovim.plugins) puts plugins' runtimeDeps on PATH.
       roost-nvim = pkgs.vimUtils.buildVimPlugin {
         pname = "roost.nvim";
-        version = self.shortRev or self.dirtyShortRev or "dev";
+        version = roostVersion;
         src = self;
         runtimeDeps = [pkgs.worktrunk];
       };
-
-      # The `roost` launcher with a plain nvim. Configs that wrap nvim (plugins, init)
-      # build their own: prepend `ROOST_NVIM=<their nvim>` to bin/roost.
-      roost = pkgs.writeShellApplication {
-        name = "roost";
-        runtimeInputs = [pkgs.neovim pkgs.util-linux pkgs.coreutils pkgs.git];
-        text = "ROOST_NVIM=${pkgs.neovim}/bin/nvim\n" + builtins.readFile ./bin/roost;
-      };
-      default = roost;
+      default = roost-nvim;
     });
 
-    # pkgs.vimPlugins.roost-nvim and pkgs.roost
+    # pkgs.vimPlugins.roost-nvim
     overlays.default = final: prev: {
       vimPlugins = prev.vimPlugins // {roost-nvim = self.packages.${final.stdenv.hostPlatform.system}.roost-nvim;};
-      roost = self.packages.${final.stdenv.hostPlatform.system}.roost;
     };
 
     devShells = forAllSystems (system: let
@@ -96,6 +92,12 @@
       default = pkgs.mkShell {
         packages = t.tools ++ (with pkgs; [zoxide shellcheck stylua alejandra actionlint]);
         inherit (t) ROOST_TEST_NVIM ROOST_MINI_TEST;
+        # this repo's hooks (.githooks/pre-push checks release tags); a no-op outside it
+        shellHook = ''
+          if [ -d .githooks ] && git rev-parse --git-dir >/dev/null 2>&1; then
+            git config core.hooksPath .githooks
+          fi
+        '';
       };
     });
 
@@ -105,7 +107,7 @@
       tests = tests {inherit pkgs;};
       lint = pkgs.runCommand "roost-lint" {nativeBuildInputs = with pkgs; [shellcheck stylua neovim-unwrapped actionlint];} ''
         cd ${self}
-        shellcheck bin/roost tests/bin/*
+        shellcheck tests/bin/* scripts/* .githooks/*
         actionlint .github/workflows/*.yml
         stylua --check lua tests
         HOME=$TMPDIR nvim --headless --clean -l tests/helpdoc.lua

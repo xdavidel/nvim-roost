@@ -1,19 +1,11 @@
--- Shared helpers for roost's tests (mini.test).
---
--- Every case runs in its own temporary home (runtime, state, data, config dirs, HOME,
--- git config, Claude's config dir), so it never sees your real workspaces. Workspaces
--- are real `nvim --headless` servers started by bin/roost, queried over RPC; UIs are
--- real `nvim --remote-ui` clients on a pseudo-terminal, driven with keystrokes.
---
--- Needs (provided by `nix develop`): ROOST_TEST_NVIM, an nvim with snacks.nvim and
--- which-key that runs tests/init.lua; bash, git, worktrunk, util-linux, procps.
+-- Test helpers: each case gets its own temporary home; workspaces are real servers,
+-- UIs real nvims on a pseudo-terminal. Needs `nix develop` (ROOST_TEST_NVIM, tools).
 
 local uv = vim.uv
 local H = {}
 
 H.TESTS = vim.fs.dirname(vim.fn.fnamemodify(debug.getinfo(1, "S").source:sub(2), ":p"))
 H.ROOT = vim.fs.dirname(H.TESTS)
-H.CLI = H.ROOT .. "/bin/roost"
 H.TEST_NVIM = vim.env.ROOST_TEST_NVIM
 
 H.eq = MiniTest.expect.equality
@@ -209,7 +201,6 @@ function H.new_env()
     PATH = H.TESTS .. "/bin:" .. vim.env.PATH,
     SHELL = shell,
     TERM = "xterm-256color",
-    ROOST_NVIM = H.TEST_NVIM,
     ROOST_TEST_INIT = H.TESTS .. "/init.lua",
     ROOST_SRC = H.ROOT,
     ROOST_TEST_NVIM = H.TEST_NVIM,
@@ -255,10 +246,15 @@ function Env:run(argv, opts)
   return { code = r.code, stdout = r.stdout or "", stderr = r.stderr or "" }
 end
 
---- Runs bin/roost: env:roost("-k", "proj", { env = { ... } }).
+--- Runs `nvim --headless "+Roost <args>" +qa`: env:roost("stop", "proj", { env = {...} }).
 function Env:roost(...)
   local args, opts = args_and_opts(...)
-  return self:run(vim.list_extend({ "bash", H.CLI }, args), opts)
+  -- "stop!" is `:Roost! stop`
+  local cmd = "Roost "
+  if args[1] and vim.endswith(args[1], "!") then
+    cmd, args[1] = "Roost! ", args[1]:sub(1, -2)
+  end
+  return self:run({ H.TEST_NVIM, "--headless", "+" .. cmd .. table.concat(args, " "), "+qa!" }, opts)
 end
 
 --- Runs git in `dir`; fails the case if it fails. Returns its trimmed output.
@@ -268,17 +264,17 @@ function Env:git(dir, ...)
   return vim.trim(r.stdout)
 end
 
---- `roost --ensure <dir>`: its socket.
+--- `:Roost ensure <dir>`: its socket.
 function Env:ensure(dir)
-  local r = self:roost("--ensure", dir)
+  local r = self:roost("ensure", dir)
   assert(r.code == 0, r.stderr)
   return vim.trim(r.stdout)
 end
 
---- {name = state} from `--list-tsv`.
+--- {name = state} from `:Roost list`.
 function Env:workspaces()
   local out = {}
-  for _, row in ipairs(vim.split(self:roost("--list-tsv").stdout, "\n", { trimempty = true })) do
+  for _, row in ipairs(vim.split(self:roost("list").stdout, "\n", { trimempty = true })) do
     local f = vim.split(row, "\t")
     out[f[1]] = f[4]
   end
@@ -343,12 +339,12 @@ end
 
 -- UIs
 
---- Starts a UI on a pseudo-terminal: `roost <args>`, or any `argv`. Workspaces it starts
+--- Starts a UI on a pseudo-terminal: `nvim <args>` (auto_attach), or any `argv`. Workspaces it starts
 --- inherit `env` too: env:ui(dir, { env = { ... }, cwd = ..., argv = { ... } }).
 ---@return roost.test.UI
 function Env:ui(...)
   local args, opts = args_and_opts(...)
-  local argv = opts.argv or vim.list_extend({ "bash", H.CLI }, args)
+  local argv = opts.argv or vim.list_extend({ H.TEST_NVIM }, args)
   local ui = new_ui(argv, vim.tbl_extend("force", self.env, opts.env or {}), opts.cwd or self.work)
   table.insert(self.uis, ui)
   return ui
@@ -360,7 +356,7 @@ function Env:cleanup()
   end
   for name, state in pairs(self:workspaces()) do
     if state ~= "saved" then
-      self:roost("-k", name, "--force")
+      self:roost("stop!", name)
     end
   end
   -- anything still listening in this home (crashed cases, busy servers)

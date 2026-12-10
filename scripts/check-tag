@@ -1,0 +1,24 @@
+#!/usr/bin/env bash
+# Checks that a release tag (v1.2.3) matches M.version in lua/roost/init.lua at its
+# commit (default: the tag's). Used by the pre-push hook and CI.
+set -euo pipefail
+
+die() {
+  printf 'check-tag: %s\n' "$*" >&2
+  exit 1
+}
+
+tag=${1-}
+[[ $tag =~ ^v([0-9]+\.[0-9]+\.[0-9]+)$ ]] || die "not a release tag (vMAJOR.MINOR.PATCH): '$tag'"
+want=${BASH_REMATCH[1]}
+commit=${2:-$tag}
+file=$(git show "$commit^{commit}:lua/roost/init.lua" 2>/dev/null) ||
+  die "no lua/roost/init.lua at $commit"
+have=$(sed -n 's/^M\.version = "\(.*\)"$/\1/p' <<<"$file")
+if [[ -z $have ]]; then
+  # tags from before the version was recorded (v0.0.1, v0.0.2)
+  printf 'check-tag: %s predates M.version: not checked\n' "$tag" >&2
+  exit 0
+fi
+[[ $have == "$want" ]] ||
+  die "$tag points at a commit whose M.version is $have: release with scripts/release $want"

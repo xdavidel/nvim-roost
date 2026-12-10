@@ -185,7 +185,7 @@ T["worktree picker: new branch, then remove"] = function()
   end, 20000)
   wait_for("its workspace dropped", function()
     return env:workspaces()["app@newbr"] == nil
-  end)
+  end, 20000)
 end
 
 return T

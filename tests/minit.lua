@@ -1,10 +1,5 @@
--- Runs the suite with mini.test:
---
---   nvim --headless --clean -u tests/minit.lua
---
--- ROOST_TEST_FILES (space-separated paths) picks files, ROOST_TEST_FILTER picks cases by
--- name: Lua patterns separated by "|" (any of them). Exits non-zero when a case fails,
--- or when nothing matches.
+-- nvim --headless --clean -u tests/minit.lua   (ROOST_TEST_FILES picks files,
+-- ROOST_TEST_FILTER cases: Lua patterns joined by |). Non-zero exit on failure.
 local ok, err = pcall(function()
   for _, var in ipairs({ "ROOST_TEST_NVIM", "ROOST_MINI_TEST" }) do
     if not vim.env[var] then

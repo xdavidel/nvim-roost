@@ -21,7 +21,7 @@ end
 function M.check()
   local roost = require("roost")
 
-  health.start("roost: Neovim and system")
+  health.start("roost " .. roost.version .. ": Neovim and system")
   if vim.fn.has("nvim-0.12") == 1 and vim.fn.exists(":connect") == 2 then
     health.ok("Neovim " .. tostring(vim.version()))
   else
@@ -30,45 +30,39 @@ function M.check()
   if vim.uv.os_uname().sysname == "Linux" then
     health.ok("Linux")
   else
-    health.error("roost only supports Linux (it reads /proc and uses setsid and flock)")
-  end
-  for _, exe in ipairs({ "bash", "setsid", "flock" }) do
-    if vim.fn.executable(exe) == 1 then
-      health.ok(exe .. " found")
-    else
-      health.error(exe .. " not found", exe == "bash" and "Install bash" or "Install util-linux")
-    end
+    health.error("roost only supports Linux (it reads terminals' directories from /proc)")
   end
 
-  health.start("roost: launcher")
-  if vim.fn.filereadable(roost.cli_path) == 1 then
-    health.ok("bin/roost: " .. roost.cli_path)
-  else
-    health.error("bin/roost not found at " .. roost.cli_path, "Reinstall the plugin")
+  health.start("roost: workspaces")
+  local server = require("roost.server")
+  local cmd = server.nvim_cmd()
+  local shown = table.concat(cmd, " ")
+  if #shown > 120 then
+    shown = shown:sub(1, 117) .. "..."
   end
-  local nvim = roost.nvim()
-  if vim.fn.executable(nvim) == 1 then
-    health.ok("Workspace servers run " .. nvim .. (vim.env.ROOST_NVIM and " ($ROOST_NVIM)" or " (v:progpath)"))
+  if vim.fn.executable(cmd[1]) == 1 then
+    health.ok("Servers run: " .. shown)
   else
-    health.error("Workspace servers would run " .. nvim .. ", which isn't executable", "Set $ROOST_NVIM to your nvim")
+    health.error("Servers would run " .. cmd[1] .. ", which isn't executable", "Fix the `nvim` setup option")
   end
-  if not vim.env.ROOST_NVIM and vim.v.progpath:match("^/nix/store/") then
-    health.warn(
-      "v:progpath is the unwrapped nvim: on Nix, workspace servers would start without your config",
-      "Set ROOST_NVIM to the wrapped nvim, e.g. `wrapProgram $out/bin/nvim --set ROOST_NVIM $out/bin/nvim`"
-    )
+  local ws = server.ws_dir()
+  local parent = ws
+  while not vim.uv.fs_stat(parent) and parent ~= "/" do
+    parent = vim.fs.dirname(parent)
   end
-  -- not --list: that probes every server, this one too, which is busy running this check
-  local help = run({ "bash", roost.cli_path, "--help" }, { ROOST_NVIM = nvim })
-  if help.code == 0 then
-    health.ok("bin/roost runs")
+  if vim.fn.filewritable(parent) == 2 then
+    health.ok("Sockets: " .. ws)
   else
-    health.error("`roost --help` failed: " .. (help.stderr ~= "" and help.stderr or ("exit " .. help.code)))
+    health.error("Can't create sockets in " .. ws, "Check $XDG_RUNTIME_DIR")
   end
-  if vim.fn.executable("roost") == 1 then
-    health.ok("`roost` on PATH: " .. vim.fn.exepath("roost"))
+  if #ws + 8 + 6 > 107 then
+    health.error("The socket directory is too long for unix sockets: " .. ws)
+  end
+  health.ok("Saved states: " .. server.state_dir())
+  if roost.config.auto_attach then
+    health.ok("auto_attach: `nvim` / `nvim <dir|name>` opens the workspace")
   else
-    health.info("No `roost` command on PATH: start workspaces with :Roost, or put bin/roost on PATH")
+    health.info("auto_attach is off: open workspaces with :Roost")
   end
 
   health.start("roost: this nvim")
