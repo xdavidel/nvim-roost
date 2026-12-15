@@ -226,10 +226,10 @@ from the working tree, so there is nothing to rebuild between edits.
 `ROOST_TEST_FILES=tests/test_ui.lua` runs one file, and
 `ROOST_TEST_FILTER='<pattern>|<pattern>'` picks cases by name (Lua patterns).
 
-CI runs `nix flake check` on every push and pull request. A daily job runs the
-suite on Neovim's master branch (`nix build -L --impure -f ci/nightly.nix`), and
-a weekly one opens a pull request updating `flake.lock` when the checks pass on
-it. Pushing a `v*` tag creates a GitHub release once the checks pass.
+CI runs `nix flake check` on every push and pull request. An on-demand job runs
+the suite on Neovim's master branch (`nix build -L --impure -f ci/nightly.nix`),
+and a weekly one opens a pull request updating `flake.lock` when the checks pass
+on it. Pushing a `v*` tag creates a GitHub release once the checks pass.
 
 ### Releasing
 

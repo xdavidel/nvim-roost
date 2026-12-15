@@ -1,10 +1,9 @@
 # The test suite on Neovim's master branch, to hear early about changes to what roost
 # relies on (:connect, :restart, vim.secure, ...). Not required for merging.
+# On demand only: run it from the Actions tab or with `gh workflow run nightly.yml`.
 name: Neovim nightly
 
 on:
-  schedule:
-    - cron: "30 4 * * *"
   workflow_dispatch:
 
 permissions:
