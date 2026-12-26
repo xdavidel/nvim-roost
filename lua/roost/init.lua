@@ -12,6 +12,7 @@ M.defaults = {
   keys = false,
   tabline = false,
   title = false, -- window title "<workspace>: <tab>"
+  notify = false, -- desktop notification when a command or agent finishes out of view
   terminal_insert = false,
   save_interval = 60, -- seconds between periodic saves of the workspace (0: off)
   nvim = nil, -- string or list: the command workspace servers run (default: this nvim)
@@ -483,7 +484,10 @@ function M.tabline()
   local s, current = {}, vim.api.nvim_get_current_tabpage()
   for i, tab in ipairs(vim.api.nvim_list_tabpages()) do
     local label = tab_label(tab):gsub("%%", "%%%%")
-    s[#s + 1] = (tab == current and "%#TabLineSel#" or "%#TabLine#") .. "%" .. i .. "T " .. i .. ":" .. label .. " "
+    local hl = tab == current and "%#TabLineSel#" or "%#TabLine#"
+    local marker = require("roost.activity").tab_marker(tab)
+    local mark = marker and ("%#" .. marker[2] .. "#" .. marker[1] .. hl .. " ") or ""
+    s[#s + 1] = hl .. "%" .. i .. "T " .. i .. ":" .. mark .. label .. " "
   end
   local name = M.name()
   return table.concat(s) .. "%#TabLineFill#%T%=" .. (name and ("%#TabLineSel# " .. name .. " ") or "")
@@ -688,7 +692,7 @@ function M.setup(opts)
   M.config = vim.tbl_deep_extend("force", vim.deepcopy(M.defaults), opts or {})
   M.prefix = M.config.prefix
   require("roost.session").setup()
-  require("roost.util").setup()
+  require("roost.activity").setup()
 
   if M.config.tabline then
     vim.o.tabline = "%!v:lua.require'roost'.tabline()"

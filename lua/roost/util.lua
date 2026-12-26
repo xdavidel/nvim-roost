@@ -58,7 +58,7 @@ function M.terminal_cwd(buf)
 end
 
 --- Whether terminal `buf` runs something besides an idle shell. From the shell's OSC 133
---- marks when it sends them, else /proc: a program, or a shell with a process under it.
+--- marks (roost.activity) when it sends them, else /proc: a program, or a shell's child.
 function M.terminal_busy(buf)
   local pid = vim.b[buf].terminal_job_pid
   if not (pid and vim.bo[buf].buftype == "terminal" and M.terminal_running(buf)) then
@@ -69,21 +69,6 @@ function M.terminal_busy(buf)
   end
   local av = M.argv(pid)
   return av ~= nil and (not M.SHELLS[M.exe(av)] or #M.children(pid) > 0)
-end
-
---- Follows shell integration (OSC 133): C starts a command; A (prompt) and D end it.
-function M.setup()
-  vim.api.nvim_create_autocmd("TermRequest", {
-    group = vim.api.nvim_create_augroup("roost_shell_marks", { clear = true }),
-    desc = "Track commands from the shell's OSC 133 marks",
-    callback = function(ev)
-      local seq = type(ev.data) == "table" and ev.data.sequence or ev.data -- a string before 0.11
-      local mark = type(seq) == "string" and seq:match("^\27%]133;(%a)")
-      if mark == "C" or mark == "A" or mark == "D" then
-        vim.b[ev.buf].roost_command = mark == "C"
-      end
-    end,
-  })
 end
 
 --- How many terminals of this nvim are busy (see terminal_busy).

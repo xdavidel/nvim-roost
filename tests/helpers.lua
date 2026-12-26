@@ -204,6 +204,7 @@ function H.new_env()
     ROOST_TEST_INIT = H.TESTS .. "/init.lua",
     ROOST_SRC = H.ROOT,
     ROOST_TEST_NVIM = H.TEST_NVIM,
+    ROOST_TEST_NOTIFY_LOG = base .. "/notify.log",
   })
   return self
 end
@@ -358,6 +359,31 @@ function Env:ui(...)
   local ui = new_ui(argv, vim.tbl_extend("force", self.env, opts.env or {}), opts.cwd or self.work)
   table.insert(self.uis, ui)
   return ui
+end
+
+--- Opens a UI on a new workspace `name` (default "proj"); returns the UI and its socket.
+function Env:attach(name, ui_env)
+  name = name or "proj"
+  local ui = self:ui(self:mkdir(name), { env = ui_env })
+  local sock = self:sock(name)
+  H.wait_for(name .. " attached", function()
+    return self:workspaces()[name] == "attached"
+  end)
+  H.wait_for("startup done", function()
+    return self:ev(sock, "v:vim_did_enter") == 1
+  end)
+  return ui, sock
+end
+
+--- Lines `notify-send` got (tests/bin/notify-send logs them).
+function Env:notifications()
+  local f = io.open(self.base .. "/notify.log", "r")
+  if not f then
+    return {}
+  end
+  local lines = vim.split(f:read("*a"), "\n", { trimempty = true })
+  f:close()
+  return lines
 end
 
 function Env:cleanup()

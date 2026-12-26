@@ -12,16 +12,7 @@ local TERMINALS_RUNNING = 'len(filter(nvim_list_chans(), \'get(v:val, "mode") ==
 
 --- Opens a UI on a new workspace `name`; returns the UI and the workspace's socket.
 local function attach(name, ui_env)
-  name = name or "proj"
-  local ui = env:ui(env:mkdir(name), { env = ui_env })
-  local sock = env:sock(name)
-  wait_for(name .. " attached", function()
-    return env:workspaces()[name] == "attached"
-  end)
-  wait_for("startup done", function()
-    return env:ev(sock, "v:vim_did_enter") == 1
-  end)
-  return ui, sock
+  return env:attach(name, ui_env)
 end
 
 --- Waits until `expr` evaluates to `value` on `sock`.

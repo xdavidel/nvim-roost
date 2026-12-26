@@ -69,13 +69,13 @@
     packages = forAllSystems (system: let
       pkgs = nixpkgs.legacyPackages.${system};
     in rec {
-      # The plugin. worktrunk is a runtime dependency: nixpkgs' Neovim wrapper (wrapNeovim,
-      # home-manager's programs.neovim.plugins) puts plugins' runtimeDeps on PATH.
+      # The plugin. worktrunk and notify-send are runtime dependencies: nixpkgs' Neovim
+      # wrapper (wrapNeovim, home-manager's programs.neovim.plugins) puts them on PATH.
       roost-nvim = pkgs.vimUtils.buildVimPlugin {
         pname = "roost.nvim";
         version = roostVersion;
         src = self;
-        runtimeDeps = [pkgs.worktrunk];
+        runtimeDeps = [pkgs.worktrunk pkgs.libnotify];
       };
       default = roost-nvim;
     });

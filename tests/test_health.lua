@@ -39,6 +39,7 @@ T["all good with snacks and which-key"] = function()
   end
   assert(H.has(out, "which-key.nvim: <prefix>"), out)
   assert(H.has(out, "worktrunk: "), out)
+  assert(H.has(out, "notify-send: notifications"), out)
 end
 
 T["without snacks: the fallbacks, no errors"] = function()
@@ -61,6 +62,7 @@ T["shell integration: reported per shell terminal"] = function()
   local sock = env:ensure(env:mkdir("proj"))
   local out = env:lua(sock, CHECKHEALTH) -- tries 'shell' in a hidden terminal
   assert(H.has(out, "WARNING") and H.has(out, "sends no OSC 133 marks in a terminal"), out)
+  assert(H.has(out, "activity markers and notifications are off for its terminals"), out)
   env:lua(sock, [[vim.env.PROMPT_COMMAND = [=[printf '\e]133;A\a']=] ]])
   out = env:lua(sock, CHECKHEALTH)
   assert(H.has(out, "sends its marks"), out)

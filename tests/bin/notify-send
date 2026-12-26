@@ -1,0 +1,3 @@
+#!/usr/bin/env bash
+# Fake notify-send: logs its arguments to $ROOST_TEST_NOTIFY_LOG, one call per line.
+printf '%s\n' "$*" >>"${ROOST_TEST_NOTIFY_LOG:?}"

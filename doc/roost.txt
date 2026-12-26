@@ -64,6 +64,7 @@ Run |:checkhealth| roost to check them.
       keys = false,            -- map the bindings under the prefix
       tabline = false,         -- set 'tabline' to the workspace tab bar
       title = false,           -- window title "<workspace>: <tab>"
+      notify = false,          -- notify when a command finishes out of view
       terminal_insert = false, -- focusing a running terminal starts typing
       save_interval = 60,      -- seconds between periodic saves (0: off)
       nvim = nil,              -- command servers run (default: this nvim)
@@ -95,10 +96,26 @@ tabline ~
     (`<program>:<dir>` when the program sets none), or what you named it with
     `<prefix>,`.
 
+                                                              *roost-activity*
+    A marker before a tab's name shows its terminals' activity: `✗` a command
+    failed and `✓` one finished while you weren't looking (until you visit
+    the tab), `●` a command runs. Agents that report progress (OSC 9;4) count
+    as running only while they work, and their finished turns count too.
+    This needs shell integration: the shell sends OSC 133 marks (133;A at the
+    prompt, 133;C before a command, 133;D;{exit} after it). Terminals whose
+    shell sends none get no markers and no notifications; |roost-health|
+    says which.
+
                                                                  *roost-title*
 title ~
     Set 'title' and 'titlestring' so the terminal's window title reads
     `<workspace>: <tab>`, the tab named as in the tab bar.
+
+                                                                *roost-notify*
+notify ~
+    Run `notify-send` when a command or an agent's turn finishes in a
+    terminal that isn't in view (|roost-activity|), also in workspaces you
+    have switched away from: they keep running.
 
                                                        *roost-terminal_insert*
 terminal_insert ~
@@ -324,8 +341,9 @@ A server gets its identity (name, root, socket, state directory) as
 
 |:checkhealth| roost checks Neovim's version and Linux, the command workspace
 servers run, the socket directory, whether |roost.setup()| was called,
-whether shells send OSC 133 marks (see |:Roost| list): your 'shell', started
-in a hidden terminal for up to 3 seconds, and the shell terminals already
-open. Then the optional snacks.nvim, which-key.nvim, worktrunk and zoxide.
+whether shells send OSC 133 marks (|roost-activity| needs them): your
+'shell', started in a hidden terminal for up to 3 seconds, and the shell
+terminals already open; then `notify-send` for |roost-notify|, and the
+optional snacks.nvim, which-key.nvim, worktrunk and zoxide.
 
  vim:tw=78:ts=8:et:ft=help:norl:

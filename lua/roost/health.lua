@@ -26,8 +26,7 @@ local function shell_sends_marks(ms)
   vim.api.nvim_create_autocmd("TermRequest", {
     buffer = buf,
     callback = function(ev)
-      local seq = type(ev.data) == "table" and ev.data.sequence or ev.data
-      seen = seen or (type(seq) == "string" and seq:match("^\27%]133;") ~= nil)
+      seen = seen or require("roost.activity").sequence(ev):match("^\27%]133;") ~= nil
     end,
   })
   -- no autocommands: TermOpen handlers would act on it (e.g. start Insert mode)
@@ -51,18 +50,20 @@ local function shell_sends_marks(ms)
 end
 
 local MARKS_ADVICE = {
-  "Turn on your shell's integration: OSC 133;A at each prompt, 133;C before each command",
+  "Turn on your shell's integration: OSC 133;A at each prompt, 133;C before each command, "
+    .. "133;D;<exit code> after it",
   "Without it, busy status comes from /proc, where background jobs count as running",
 }
+local MARKS_OFF = ": activity markers and notifications are off for its terminals"
 
 --- Whether shells send OSC 133 marks (see util.terminal_busy): 'shell', tried in a
 --- hidden terminal, and the shell terminals open now.
 function M.check_shell_marks()
   local sends, e = shell_sends_marks(3000)
   if sends then
-    health.ok(("Shell integration (OSC 133): %s sends its marks"):format(vim.o.shell))
+    health.ok(("Shell integration (OSC 133): %s sends its marks, so tabs show activity"):format(vim.o.shell))
   elseif sends == false then
-    health.warn(("%s sends no OSC 133 marks in a terminal"):format(vim.o.shell), MARKS_ADVICE)
+    health.warn(("%s sends no OSC 133 marks in a terminal%s"):format(vim.o.shell, MARKS_OFF), MARKS_ADVICE)
   else
     health.warn(("Couldn't start %s to check for shell integration (OSC 133): %s"):format(vim.o.shell, e))
   end
@@ -81,7 +82,8 @@ function M.check_shell_marks()
     health.ok(("Shell integration (OSC 133) in %d of %d shell terminals"):format(marked, shells))
   elseif shells > 0 then
     -- e.g. started before the integration was turned on
-    health.warn(("%d of %d shell terminals send no OSC 133 marks"):format(shells - marked, shells), MARKS_ADVICE)
+    local msg = ("%d of %d shell terminals send no OSC 133 marks"):format(shells - marked, shells)
+    health.warn(msg .. ": no activity markers or notifications for them", MARKS_ADVICE)
   end
 end
 
@@ -141,6 +143,13 @@ function M.check()
   local name = roost.name()
   health.info(name and ("Workspace '" .. name .. "'") or "A plain nvim, not a workspace")
   M.check_shell_marks()
+  if not roost.config.notify then
+    health.info("notify is off: no desktop notifications when a command or agent finishes")
+  elseif vim.fn.executable("notify-send") == 1 then
+    health.ok("notify-send: notifications when a command or agent finishes out of view")
+  else
+    health.warn("notify is on, but `notify-send` isn't on PATH: no notifications", "Install libnotify")
+  end
 
   health.start("roost: optional tools")
   if require("roost.ui").has_snacks() then

@@ -45,6 +45,7 @@ require("roost").setup({
   keys = true,
   tabline = true,
   title = true,
+  notify = true,
   terminal_insert = true,
   save_interval = tonumber(vim.env.ROOST_TEST_SAVE_INTERVAL or "60"),
   nvim = vim.env.ROOST_TEST_SERVER_NVIM, -- default: this nvim

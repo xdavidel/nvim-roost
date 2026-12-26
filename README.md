@@ -32,6 +32,7 @@ comes back as you left it after a restart. Git worktrees are workspaces too.
 - 🌳 **Worktrees as workspaces**: create, switch, merge and remove git worktrees through [worktrunk](https://worktrunk.dev/), hooks included.
 - ⌨️ **tmux-style keys in every mode**: the same `<prefix>` bindings in normal and terminal mode, shown by [which-key](https://github.com/folke/which-key.nvim) when installed.
 - 🔎 **Find any pane**: search tabs, splits and hidden terminals by title, program or directory.
+- 🔔 **Know when work finishes**: tabs mark running, finished and failed commands, and `notify-send` tells you when one ends out of view, even in a workspace you switched away from (needs your shell's OSC 133 integration).
 - 🪝 **Project setup**: a trusted `.roost.lua` builds the layout of a new workspace.
 
 ## 🧭 How it works
@@ -79,6 +80,7 @@ Check your setup with `:checkhealth roost`; the manual is `:h roost`.
     keys = true,             -- tmux-style <prefix> bindings (normal + terminal mode)
     tabline = true,          -- workspace tab bar
     title = true,            -- window title "<workspace>: <tab>"
+    notify = true,           -- notify-send when a command finishes out of view
     terminal_insert = true,  -- focusing a running terminal starts typing in it
     save_interval = 60,      -- seconds between periodic saves (0: off)
   },
@@ -91,10 +93,11 @@ option overrides the command.
 
 ### ❄️ Nix
 
-The flake's plugin declares worktrunk as a runtime dependency: when you add it
-to nixpkgs' Neovim wrapper (`wrapNeovim`, home-manager's
-`programs.neovim.plugins`), `wt` is put on Neovim's `PATH` for you. Other setups
-(e.g. lazy.nvim loading it from a path) need worktrunk installed themselves.
+The flake's plugin declares worktrunk and libnotify as runtime dependencies:
+when you add it to nixpkgs' Neovim wrapper (`wrapNeovim`, home-manager's
+`programs.neovim.plugins`), `wt` and `notify-send` are put on Neovim's `PATH`
+for you. Other setups (e.g. lazy.nvim loading it from a path) need them
+installed themselves.
 
 ```nix
 # flake.nix
