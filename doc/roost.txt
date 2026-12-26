@@ -63,6 +63,7 @@ Run |:checkhealth| roost to check them.
       prefix = "<C-a>",        -- press it twice to send it through
       keys = false,            -- map the bindings under the prefix
       tabline = false,         -- set 'tabline' to the workspace tab bar
+      title = false,           -- window title "<workspace>: <tab>"
       terminal_insert = false, -- focusing a running terminal starts typing
       save_interval = 60,      -- seconds between periodic saves (0: off)
       nvim = nil,              -- command servers run (default: this nvim)
@@ -93,6 +94,11 @@ tabline ~
     right. A tab is named after its window's file, or its terminal's title
     (`<program>:<dir>` when the program sets none), or what you named it with
     `<prefix>,`.
+
+                                                                 *roost-title*
+title ~
+    Set 'title' and 'titlestring' so the terminal's window title reads
+    `<workspace>: <tab>`, the tab named as in the tab bar.
 
                                                        *roost-terminal_insert*
 terminal_insert ~
@@ -151,7 +157,10 @@ Workspaces are kept apart per |$NVIM_APPNAME|.
                     needed), a workspace by name, or a zoxide match. Works
                     from a plain nvim too: it becomes that workspace's window
                     (unless it has unsaved buffers or running terminals).
-:Roost list         List running and saved workspaces.
+:Roost list         List running and saved workspaces, with how many
+                    terminals of each run a command. A shell that sends OSC
+                    133 marks (shell integration) says so itself; otherwise
+                    any process under the shell counts, background jobs too.
 :Roost[!] stop {name}
                     Stop a workspace; it saves its state. Refuses when it has
                     unsaved changes, unless [!] is given.
@@ -161,7 +170,8 @@ Workspaces are kept apart per |$NVIM_APPNAME|.
                     directory) without switching; prints its socket.
 
 From a shell, run them headless: `:Roost list` then prints
-`name<Tab>socket<Tab>root<Tab>state` lines, and errors exit with status 1: >sh
+`name<Tab>socket<Tab>root<Tab>state<Tab>running` lines (running is empty
+when the workspace didn't answer), and errors exit with status 1: >sh
     nvim --headless "+Roost list" +qa
     nvim --headless "+Roost stop proj" +qa
 <
@@ -293,9 +303,11 @@ To copy files such as `.env` into new worktrees, use a worktrunk hook: >toml
     require("roost").pick_terminal()   the terminal picker
     require("roost").pick_pane()       the pane picker
     require("roost").list(cb)          workspaces, as
-                                       `{ name, sock, root, state, current }`
+                                       `{ name, sock, root, state, running,`
+                                       `current }`
     require("roost").statusline()      for a statusline
     require("roost").tabline()         for 'tabline'
+    require("roost").title()           for 'titlestring'
     require("roost.worktree").pick({ base = "default" | "current" })
 
 ==============================================================================
@@ -312,6 +324,8 @@ A server gets its identity (name, root, socket, state directory) as
 
 |:checkhealth| roost checks Neovim's version and Linux, the command workspace
 servers run, the socket directory, whether |roost.setup()| was called,
-and the optional snacks.nvim, which-key.nvim, worktrunk and zoxide.
+whether shells send OSC 133 marks (see |:Roost| list): your 'shell', started
+in a hidden terminal for up to 3 seconds, and the shell terminals already
+open. Then the optional snacks.nvim, which-key.nvim, worktrunk and zoxide.
 
  vim:tw=78:ts=8:et:ft=help:norl:

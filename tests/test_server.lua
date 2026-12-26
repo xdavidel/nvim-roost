@@ -122,6 +122,47 @@ T["busy server is listed busy, not replaced"] = function()
   eq(env:workspaces(), { proj = "detached" })
 end
 
+T["list counts terminals running something"] = function()
+  local sock = env:ensure(env:mkdir("proj"))
+  eq(env:running(), { proj = "0" })
+  env:lua(sock, "vim.cmd.terminal()") -- an idle shell
+  wait_for("shell started", function()
+    return env:lua(sock, "return vim.b.terminal_job_pid") ~= vim.NIL
+  end)
+  eq(env:running(), { proj = "0" })
+  env:lua(sock, 'vim.fn.chansend(vim.bo.channel, "sleep 30\\r")')
+  wait_for("command counted", function()
+    return env:running().proj == "1"
+  end)
+  env:lua(sock, 'vim.cmd("tabnew | terminal sleep 30")') -- a program as the job itself
+  wait_for("program counted", function()
+    return env:running().proj == "2"
+  end)
+end
+
+T["list prefers the shell's OSC 133 marks"] = function()
+  local sock = env:ensure(env:mkdir("proj"))
+  env:lua(sock, "vim.cmd.terminal()")
+  wait_for("shell started", function()
+    return env:lua(sock, "return vim.b.terminal_job_pid") ~= vim.NIL
+  end)
+  -- bash shell integration: prompt (A) and command start (C)
+  local function send(text)
+    env:lua(sock, "vim.fn.chansend(vim.bo.channel, ...)", text .. "\r")
+  end
+  send([[PS1='\[\e]133;A\a\]$ '; PS0='\e]133;C\a']])
+  wait_for("marks seen", function()
+    return env:lua(sock, "return vim.b.roost_command") == false
+  end)
+  send("sleep 30 &") -- /proc would count the background job
+  vim.wait(1000)
+  eq(env:running(), { proj = "0" })
+  send("sleep 30")
+  wait_for("command counted", function()
+    return env:running().proj == "1"
+  end)
+end
+
 T["crashed server is cleaned up"] = function()
   local sock = env:ensure(env:mkdir("proj"))
   vim.uv.kill(env:ev(sock, "getpid()"), "sigkill")

@@ -78,6 +78,7 @@ Check your setup with `:checkhealth roost`; the manual is `:h roost`.
     prefix = "<C-a>",        -- press it twice to send it through
     keys = true,             -- tmux-style <prefix> bindings (normal + terminal mode)
     tabline = true,          -- workspace tab bar
+    title = true,            -- window title "<workspace>: <tab>"
     terminal_insert = true,  -- focusing a running terminal starts typing in it
     save_interval = 60,      -- seconds between periodic saves (0: off)
   },
@@ -127,7 +128,7 @@ shows up inside itself.
 ```text
 :Roost                    pick a workspace
 :Roost <dir|name>         switch to it (starting it if needed)
-:Roost list               running and saved workspaces
+:Roost list               running and saved workspaces, busy terminals in each
 :Roost[!] stop <name>     stop one (its state is saved); ! even with unsaved changes
 :Roost forget <name>      forget the saved state of a stopped one
 :RoostInit                run the project's .roost.lua

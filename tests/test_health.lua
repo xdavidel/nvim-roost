@@ -1,6 +1,8 @@
 -- :checkhealth roost
 local H = require("helpers")
-local eq = H.eq
+local eq, wait_for = H.eq, H.wait_for
+
+local TERMINALS = [[len(filter(nvim_list_bufs(), 'getbufvar(v:val, "&buftype") == "terminal"'))]]
 
 local env ---@type roost.test.Env
 local T = H.new_set(function(e)
@@ -53,6 +55,36 @@ T["a server command that doesn't exist is an error"] = function()
   local out = env:lua(sock, CHECKHEALTH)
   assert(H.has(out, "ERROR") and H.has(out, "Servers would run /nonexistent/nvim, which isn't executable"), out)
   eq(env:workspaces(), { proj = "detached" })
+end
+
+T["shell integration: reported per shell terminal"] = function()
+  local sock = env:ensure(env:mkdir("proj"))
+  local out = env:lua(sock, CHECKHEALTH) -- tries 'shell' in a hidden terminal
+  assert(H.has(out, "WARNING") and H.has(out, "sends no OSC 133 marks in a terminal"), out)
+  env:lua(sock, [[vim.env.PROMPT_COMMAND = [=[printf '\e]133;A\a']=] ]])
+  out = env:lua(sock, CHECKHEALTH)
+  assert(H.has(out, "sends its marks"), out)
+  eq(env:ev(sock, TERMINALS), 0) -- and closes it again
+  eq(env:mode(sock), "n") -- not left in Insert mode by terminal_insert
+  env:lua(sock, "vim.env.PROMPT_COMMAND = nil")
+  env:lua(sock, "vim.cmd.terminal()")
+  wait_for("shell started", function()
+    return env:lua(sock, "return vim.b.terminal_job_pid") ~= vim.NIL
+  end)
+  out = env:lua(sock, CHECKHEALTH)
+  assert(H.has(out, "WARNING") and H.has(out, "1 of 1 shell terminals send no OSC 133 marks"), out)
+  env:lua(
+    sock,
+    [[
+    local buf = vim.fn.bufnr("term://*")
+    vim.fn.chansend(vim.bo[buf].channel, "PS1='\\[\\e]133;A\\a\\]$ '\r")
+  ]]
+  )
+  wait_for("marks seen", function()
+    return env:lua(sock, 'return vim.b[vim.fn.bufnr("term://*")].roost_command') == false
+  end)
+  out = env:lua(sock, CHECKHEALTH)
+  assert(H.has(out, "Shell integration (OSC 133) in 1 of 1 shell terminals"), out)
 end
 
 return T

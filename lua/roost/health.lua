@@ -18,6 +18,73 @@ local function version(cmd)
   return res.code == 0 and res.stdout:match("[^\n]*") or nil
 end
 
+--- Whether 'shell' sends an OSC 133 mark within `ms`: started in a hidden terminal,
+--- then stopped. nil and the error if it didn't start.
+local function shell_sends_marks(ms)
+  local buf = vim.api.nvim_create_buf(false, true)
+  local seen = false
+  vim.api.nvim_create_autocmd("TermRequest", {
+    buffer = buf,
+    callback = function(ev)
+      local seq = type(ev.data) == "table" and ev.data.sequence or ev.data
+      seen = seen or (type(seq) == "string" and seq:match("^\27%]133;") ~= nil)
+    end,
+  })
+  -- no autocommands: TermOpen handlers would act on it (e.g. start Insert mode)
+  local ignore = vim.o.eventignore
+  vim.o.eventignore = "all"
+  local ok, job = pcall(vim.api.nvim_buf_call, buf, function()
+    return vim.fn.jobstart(vim.o.shell, { term = true })
+  end)
+  vim.o.eventignore = ignore
+  if ok and job > 0 then
+    vim.wait(ms, function()
+      return seen
+    end, 20)
+    vim.fn.jobstop(job)
+  end
+  pcall(vim.api.nvim_buf_delete, buf, { force = true })
+  if not (ok and job > 0) then
+    return nil, ok and ("jobstart() returned " .. job) or tostring(job)
+  end
+  return seen
+end
+
+local MARKS_ADVICE = {
+  "Turn on your shell's integration: OSC 133;A at each prompt, 133;C before each command",
+  "Without it, busy status comes from /proc, where background jobs count as running",
+}
+
+--- Whether shells send OSC 133 marks (see util.terminal_busy): 'shell', tried in a
+--- hidden terminal, and the shell terminals open now.
+function M.check_shell_marks()
+  local sends, e = shell_sends_marks(3000)
+  if sends then
+    health.ok(("Shell integration (OSC 133): %s sends its marks"):format(vim.o.shell))
+  elseif sends == false then
+    health.warn(("%s sends no OSC 133 marks in a terminal"):format(vim.o.shell), MARKS_ADVICE)
+  else
+    health.warn(("Couldn't start %s to check for shell integration (OSC 133): %s"):format(vim.o.shell, e))
+  end
+
+  local util = require("roost.util")
+  local shells, marked = 0, 0
+  for _, buf in ipairs(vim.api.nvim_list_bufs()) do
+    local pid = vim.b[buf].terminal_job_pid
+    local av = pid and util.terminal_running(buf) and util.argv(pid)
+    if av and util.SHELLS[util.exe(av)] then
+      shells = shells + 1
+      marked = marked + (vim.b[buf].roost_command ~= nil and 1 or 0)
+    end
+  end
+  if shells > 0 and marked == shells then
+    health.ok(("Shell integration (OSC 133) in %d of %d shell terminals"):format(marked, shells))
+  elseif shells > 0 then
+    -- e.g. started before the integration was turned on
+    health.warn(("%d of %d shell terminals send no OSC 133 marks"):format(shells - marked, shells), MARKS_ADVICE)
+  end
+end
+
 function M.check()
   local roost = require("roost")
 
@@ -73,6 +140,7 @@ function M.check()
   end
   local name = roost.name()
   health.info(name and ("Workspace '" .. name .. "'") or "A plain nvim, not a workspace")
+  M.check_shell_marks()
 
   health.start("roost: optional tools")
   if require("roost.ui").has_snacks() then

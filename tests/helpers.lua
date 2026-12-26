@@ -271,6 +271,16 @@ function Env:ensure(dir)
   return vim.trim(r.stdout)
 end
 
+--- {name = busy terminals} from `:Roost list` ("" when it didn't answer).
+function Env:running()
+  local out = {}
+  for _, row in ipairs(vim.split(self:roost("list").stdout, "\n", { trimempty = true })) do
+    local f = vim.split(row, "\t")
+    out[f[1]] = f[5]
+  end
+  return out
+end
+
 --- {name = state} from `:Roost list`.
 function Env:workspaces()
   local out = {}

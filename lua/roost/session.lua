@@ -7,39 +7,7 @@ local uv = vim.uv or vim.loop
 local path = require("roost.util")
 
 local ROOT_PREFIX = '" roost-root: '
-local SHELLS = { sh = true, bash = true, zsh = true, fish = true, dash = true, nu = true }
-
-local function read(file)
-  local f = io.open(file, "r")
-  if not f then
-    return nil
-  end
-  local s = f:read("*a")
-  f:close()
-  return s
-end
-
-local function argv(pid)
-  local s = read("/proc/" .. pid .. "/cmdline")
-  if not s or s == "" then
-    return nil
-  end
-  return vim.split(s:gsub("%z$", ""), "\0", { plain = true })
-end
-
-local function children(pid)
-  local kids = {}
-  for c in (read(("/proc/%d/task/%d/children"):format(pid, pid)) or ""):gmatch("%d+") do
-    kids[#kids + 1] = tonumber(c)
-  end
-  return kids
-end
-
---- Program name from argv, without login-shell dash or nix `.foo-wrapped` naming.
-local function exe(av)
-  local name = vim.fs.basename(av[1]):gsub("^%-", "")
-  return (name:gsub("^%.(.*)%-wrapped$", "%1"))
-end
+local SHELLS, read, argv, children, exe = path.SHELLS, path.read, path.argv, path.children, path.exe
 
 -- Agents we know how to resume. `match(argv)`; `resume(pid, argv)` -> shell command.
 M.agents = {

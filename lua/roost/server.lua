@@ -152,7 +152,9 @@ local function request(sock, method, params, timeout)
   return request_all({ { sock = sock, method = method, params = params } }, timeout or 2000)[sock]
 end
 
-local UIS = "len(nvim_list_uis())"
+-- What the picker shows of a server; `busy` is nil on servers whose roost predates it
+local STATUS = [[local ok, util = pcall(require, "roost.util")
+return { uis = #vim.api.nvim_list_uis(), busy = ok and util.busy_terminals and util.busy_terminals() or nil }]]
 
 --- "alive" | "busy" | "gone" | "error" for the server at `sock`.
 function M.probe(sock)
@@ -431,13 +433,14 @@ end
 
 -- Listing, stopping, forgetting -------------------------------------------------------------
 
---- Running and saved workspaces: { name, sock?, root, state } with state "attached",
---- "detached", "busy" or "saved". Drops the sockets of crashed servers.
+--- Running and saved workspaces: { name, sock?, root, state, running? } with state
+--- "attached", "detached", "busy" or "saved"; `running`: its busy terminals (when it
+--- answers). Drops the sockets of crashed servers.
 function M.list()
   local items, live, calls = {}, {}, {}
   local socks = glob(M.ws_dir() .. "/*.sock")
   for _, sock in ipairs(socks) do
-    table.insert(calls, { sock = sock, method = "nvim_eval", params = { UIS } })
+    table.insert(calls, { sock = sock, method = "nvim_exec_lua", params = { STATUS, {} } })
   end
   local results = request_all(calls, 2000)
   for _, sock in ipairs(socks) do
@@ -447,11 +450,12 @@ function M.list()
       os.remove(M.ws_dir() .. "/" .. name .. ".root")
     else
       live[name] = true
-      local state = "busy"
+      local state, status = "busy", r.state == "alive" and type(r.result) == "table" and r.result or {}
       if r.state == "alive" then
-        state = (tonumber(r.result) or 0) > 0 and "attached" or "detached"
+        state = (tonumber(status.uis) or 0) > 0 and "attached" or "detached"
       end
-      table.insert(items, { name = name, sock = sock, root = running_root(name), state = state })
+      local running = tonumber(status.busy)
+      table.insert(items, { name = name, sock = sock, root = running_root(name), state = state, running = running })
     end
   end
   for _, f in ipairs(glob(M.state_dir() .. "/*.vim")) do

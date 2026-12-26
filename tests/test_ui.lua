@@ -60,6 +60,21 @@ T["terminals, splits, tabs and modes"] = function()
   assert(vim.endswith(env:lua(sock, 'return require("roost").statusline()'), "proj"))
 end
 
+T["window title shows the workspace and tab"] = function()
+  local ui, sock = attach()
+  local function titled(t)
+    return H.has(table.concat(ui.output), "]0;" .. t) or H.has(table.concat(ui.output), "]2;" .. t)
+  end
+  wait_for("title of the first tab", function()
+    return titled("proj: [No Name]")
+  end)
+  ui:keys("\1c")
+  wait_for("title follows the terminal tab", function()
+    return titled("proj: bash:proj")
+  end)
+  eq(env:lua(sock, 'return require("roost").title()'), "proj: bash:proj")
+end
+
 T["detach keeps terminals, and reattach by name"] = function()
   local ui, sock = attach()
   ui:keys("\1c")

@@ -11,6 +11,7 @@ M.defaults = {
   prefix = "<C-a>",
   keys = false,
   tabline = false,
+  title = false, -- window title "<workspace>: <tab>"
   terminal_insert = false,
   save_interval = 60, -- seconds between periodic saves of the workspace (0: off)
   nvim = nil, -- string or list: the command workspace servers run (default: this nvim)
@@ -108,8 +109,9 @@ function M.detach()
   vim.cmd.detach()
 end
 
---- Running and saved workspaces, as { name, sock?, root, state, current }; state is
---- attached | detached | busy | saved. With `on_done`, it gets them too.
+--- Running and saved workspaces, as { name, sock?, root, state, running?, current };
+--- state is attached | detached | busy | saved, `running` its busy terminals. With
+--- `on_done`, it gets them too.
 function M.list(on_done)
   local items = server.list()
   for _, item in ipairs(items) do
@@ -128,13 +130,21 @@ function M.state_icon(item)
   return icon, item.current and "Special" or (item.sock and "Function" or "Comment")
 end
 
+--- "2 running" or "idle" for a workspace that answered, else "".
+function M.activity(item)
+  if not item.running then
+    return ""
+  end
+  return item.running > 0 and (item.running .. " running") or "idle"
+end
+
 --- Picker: running workspaces, then saved (stopped) ones, then zoxide directories.
 function M.pick()
   M.list(function(items)
     local roots = {}
     for _, item in ipairs(items) do
       roots[item.root] = true
-      item.text = item.name .. " " .. item.root
+      item.text = table.concat({ item.name, M.activity(item), item.root }, " ")
     end
     if vim.fn.executable("zoxide") == 0 then
       return M._show_picker(items)
@@ -165,6 +175,7 @@ function M._show_picker(items)
       return {
         { icon, hl },
         { string.format("%-20s ", item.name), "Title" },
+        { string.format("%-10s ", M.activity(item)), (item.running or 0) > 0 and "DiagnosticWarn" or "Comment" },
         { vim.fn.fnamemodify(item.root, ":~"), "Comment" },
       }
     end,
@@ -478,6 +489,12 @@ function M.tabline()
   return table.concat(s) .. "%#TabLineFill#%T%=" .. (name and ("%#TabLineSel# " .. name .. " ") or "")
 end
 
+--- Window title: "<workspace>: <tab>", or just the tab outside a workspace.
+function M.title()
+  local name, tab = M.name(), tab_label(vim.api.nvim_get_current_tabpage())
+  return name and (name .. ": " .. tab) or tab
+end
+
 local function hook_ctx()
   local info = M.info()
   return { name = info and info.name, root = info and info.root }
@@ -581,14 +598,15 @@ function roost_command(opts)
     local items = M.list()
     if cli_mode() then
       for _, it in ipairs(items) do
-        io.stdout:write(table.concat({ it.name, it.sock or "", it.root, it.state }, "\t"), "\n")
+        io.stdout:write(table.concat({ it.name, it.sock or "", it.root, it.state, it.running or "" }, "\t"), "\n")
       end
       return
     end
     local lines = {}
     for _, it in ipairs(items) do
       local icon = M.state_icon(it)
-      lines[#lines + 1] = { ("%s%-24s %-9s %s\n"):format(icon, it.name, it.state, vim.fn.fnamemodify(it.root, ":~")) }
+      local root = vim.fn.fnamemodify(it.root, ":~")
+      lines[#lines + 1] = { ("%s%-24s %-9s %-10s %s\n"):format(icon, it.name, it.state, M.activity(it), root) }
     end
     return vim.api.nvim_echo(#lines > 0 and lines or { { "No workspaces" } }, true, {})
   elseif sub == "stop" or sub == "forget" then
@@ -670,9 +688,14 @@ function M.setup(opts)
   M.config = vim.tbl_deep_extend("force", vim.deepcopy(M.defaults), opts or {})
   M.prefix = M.config.prefix
   require("roost.session").setup()
+  require("roost.util").setup()
 
   if M.config.tabline then
     vim.o.tabline = "%!v:lua.require'roost'.tabline()"
+  end
+  if M.config.title then
+    vim.o.title = true
+    vim.o.titlestring = "%{v:lua.require'roost'.title()}"
   end
   if M.config.keys then
     for _, b in ipairs(M.bindings) do
@@ -735,7 +758,9 @@ function M.setup(opts)
       pattern = "term://*",
       desc = "Focusing a running terminal starts typing in it (like a tmux pane)",
       callback = function(ev)
-        if require("roost.util").terminal_running(ev.buf) and vim.api.nvim_get_current_buf() == ev.buf then
+        -- not in an autocommand window: a terminal opened unseen (nvim_buf_call)
+        local seen = vim.api.nvim_get_current_buf() == ev.buf and vim.fn.win_gettype() ~= "autocmd"
+        if seen and require("roost.util").terminal_running(ev.buf) then
           vim.cmd.startinsert()
         end
       end,
