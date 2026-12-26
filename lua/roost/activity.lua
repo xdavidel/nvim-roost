@@ -4,6 +4,7 @@
 local M = {}
 
 local uv = vim.uv
+local focused = true -- the UI's window has focus (FocusLost / FocusGained)
 
 --- The escape sequence of a TermRequest event (a string before 0.11).
 function M.sequence(ev)
@@ -11,9 +12,9 @@ function M.sequence(ev)
   return type(seq) == "string" and seq or ""
 end
 
---- Whether `buf` is in front of someone: shown in the current tab of an attached UI.
+--- Whether `buf` is in front of someone: shown in the current tab of an attached, focused UI.
 local function seen(buf)
-  if #vim.api.nvim_list_uis() == 0 then
+  if not focused or #vim.api.nvim_list_uis() == 0 then
     return false
   end
   for _, win in ipairs(vim.api.nvim_tabpage_list_wins(0)) do
@@ -73,11 +74,12 @@ local function on_request(ev)
   local b = vim.b[buf]
   local mark, rest = seq:match("^\27%]133;(%a)(.*)")
   if mark == "C" then
-    b.roost_command, b.roost_started = true, uv.hrtime()
+    -- agent progress counts within the command that reports it
+    b.roost_command, b.roost_started, b.roost_agent = true, uv.hrtime(), nil
     redraw()
   elseif mark == "A" or mark == "D" then
     local was = b.roost_command
-    b.roost_command = false
+    b.roost_command, b.roost_agent = false, nil
     if was then
       finished(buf, "command", mark == "D" and tonumber(rest:match("^;(%-?%d+)")) or nil)
       redraw()
@@ -119,11 +121,28 @@ function M.tab_marker(tab)
     end
   end
   if unseen == "fail" then
-    return { "✗", "DiagnosticError" }
+    return { "✗", "RoostTabFail" }
   elseif unseen then
-    return { "✓", "DiagnosticOk" }
+    return { "✓", "RoostTabDone" }
   elseif busy then
-    return { "●", "DiagnosticWarn" }
+    return { "●", "RoostTabBusy" }
+  end
+end
+
+-- Marker groups: the diagnostic's color on the tab bar's background (<group>Sel: current tab)
+local MARKER_COLORS =
+  { RoostTabFail = "DiagnosticError", RoostTabDone = "DiagnosticOk", RoostTabBusy = "DiagnosticWarn" }
+
+local function define_highlights()
+  local function hl(name)
+    return vim.api.nvim_get_hl(0, { name = name, link = false })
+  end
+  for group, color in pairs(MARKER_COLORS) do
+    local fg = hl(color)
+    for suffix, tabline in pairs({ [""] = "TabLine", Sel = "TabLineSel" }) do
+      local bg = hl(tabline)
+      vim.api.nvim_set_hl(0, group .. suffix, { fg = fg.fg, ctermfg = fg.ctermfg, bg = bg.bg, ctermbg = bg.ctermbg })
+    end
   end
 end
 
@@ -144,6 +163,22 @@ end
 
 function M.setup()
   local group = vim.api.nvim_create_augroup("roost_activity", { clear = true })
+  define_highlights()
+  vim.api.nvim_create_autocmd("ColorScheme", {
+    group = group,
+    desc = "Tab marker colors for the new colorscheme",
+    callback = define_highlights,
+  })
+  vim.api.nvim_create_autocmd({ "FocusLost", "FocusGained", "UIEnter" }, {
+    group = group,
+    desc = "Out of view while the window has no focus",
+    callback = function(ev)
+      focused = ev.event ~= "FocusLost"
+      if focused then
+        vim.schedule(clear_seen)
+      end
+    end,
+  })
   vim.api.nvim_create_autocmd("TermRequest", {
     group = group,
     desc = "Track commands and agents from OSC 133 marks and OSC 9;4 progress",

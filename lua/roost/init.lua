@@ -132,7 +132,7 @@ function M.state_icon(item)
 end
 
 --- "2 running" or "idle" for a workspace that answered, else "".
-function M.activity(item)
+function M.running_label(item)
   if not item.running then
     return ""
   end
@@ -145,7 +145,7 @@ function M.pick()
     local roots = {}
     for _, item in ipairs(items) do
       roots[item.root] = true
-      item.text = table.concat({ item.name, M.activity(item), item.root }, " ")
+      item.text = table.concat({ item.name, M.running_label(item), item.root }, " ")
     end
     if vim.fn.executable("zoxide") == 0 then
       return M._show_picker(items)
@@ -176,7 +176,7 @@ function M._show_picker(items)
       return {
         { icon, hl },
         { string.format("%-20s ", item.name), "Title" },
-        { string.format("%-10s ", M.activity(item)), (item.running or 0) > 0 and "DiagnosticWarn" or "Comment" },
+        { string.format("%-10s ", M.running_label(item)), (item.running or 0) > 0 and "DiagnosticWarn" or "Comment" },
         { vim.fn.fnamemodify(item.root, ":~"), "Comment" },
       }
     end,
@@ -486,7 +486,8 @@ function M.tabline()
     local label = tab_label(tab):gsub("%%", "%%%%")
     local hl = tab == current and "%#TabLineSel#" or "%#TabLine#"
     local marker = require("roost.activity").tab_marker(tab)
-    local mark = marker and ("%#" .. marker[2] .. "#" .. marker[1] .. hl .. " ") or ""
+    local mark = marker and ("%#" .. marker[2] .. (tab == current and "Sel" or "") .. "#" .. marker[1] .. hl .. " ")
+      or ""
     s[#s + 1] = hl .. "%" .. i .. "T " .. i .. ":" .. mark .. label .. " "
   end
   local name = M.name()
@@ -610,7 +611,7 @@ function roost_command(opts)
     for _, it in ipairs(items) do
       local icon = M.state_icon(it)
       local root = vim.fn.fnamemodify(it.root, ":~")
-      lines[#lines + 1] = { ("%s%-24s %-9s %-10s %s\n"):format(icon, it.name, it.state, M.activity(it), root) }
+      lines[#lines + 1] = { ("%s%-24s %-9s %-10s %s\n"):format(icon, it.name, it.state, M.running_label(it), root) }
     end
     return vim.api.nvim_echo(#lines > 0 and lines or { { "No workspaces" } }, true, {})
   elseif sub == "stop" or sub == "forget" then

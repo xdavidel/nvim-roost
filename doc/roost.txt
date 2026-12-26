@@ -99,8 +99,12 @@ tabline ~
                                                               *roost-activity*
     A marker before a tab's name shows its terminals' activity: `✗` a command
     failed and `✓` one finished while you weren't looking (until you visit
-    the tab), `●` a command runs. Agents that report progress (OSC 9;4) count
-    as running only while they work, and their finished turns count too.
+    the tab), `●` a command runs. Not looking: another tab, no window
+    attached, or the window without focus. Colors: `RoostTabFail`,
+    `RoostTabDone`, `RoostTabBusy` (and `...Sel` on the current tab), from
+    the Diagnostic* colors on the tab bar's background. Agents that report
+    progress (OSC 9;4) count as running only while they work, and their
+    finished turns count too.
     This needs shell integration: the shell sends OSC 133 marks (133;A at the
     prompt, 133;C before a command, 133;D;{exit} after it). Terminals whose
     shell sends none get no markers and no notifications; |roost-health|

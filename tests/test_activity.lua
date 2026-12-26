@@ -82,6 +82,38 @@ T["an agent's progress: working while it reports, notified when its turn ends"] 
   assert(H.has(tabline(sock), "✓"), tabline(sock))
 end
 
+T["a command after an agent exited shows as running"] = function()
+  local sock = env:ensure(env:mkdir("proj"))
+  shell(sock, true)
+  type_in(sock, [[printf '\e]9;4;3\a'; sleep 0.5; printf '\e]9;4;0\a']]) -- reports, then exits
+  wait_for("agent exited", function()
+    return env:lua(sock, "return vim.b.roost_command") == false and env:notifications()[2]
+  end)
+  env:lua(sock, "vim.b.roost_unseen = nil") -- seen: the marker would show that instead
+  type_in(sock, "sleep 20")
+  wait_for("running marker", function()
+    return H.has(tabline(sock), "●")
+  end)
+end
+
+T["marker colors: the diagnostic's color on the tab bar's background"] = function()
+  local sock = env:ensure(env:mkdir("proj"))
+  local hl = env:lua(
+    sock,
+    [[
+    vim.api.nvim_set_hl(0, "TabLine", { fg = "#000001", bg = "#111111" })
+    vim.api.nvim_set_hl(0, "TabLineSel", { fg = "#000002", bg = "#222222" })
+    vim.api.nvim_set_hl(0, "DiagnosticError", { fg = "#ff0000" })
+    vim.api.nvim_exec_autocmds("ColorScheme", {})
+    local function get(n)
+      return vim.api.nvim_get_hl(0, { name = n })
+    end
+    return { get("RoostTabFail"), get("RoostTabFailSel") }
+  ]]
+  )
+  eq({ hl[1].fg, hl[1].bg, hl[2].fg, hl[2].bg }, { 0xff0000, 0x111111, 0xff0000, 0x222222 })
+end
+
 T["in view: no notification; out of view: marked until visited"] = function()
   local ui, sock = env:attach()
   ui:keys("\1c") -- terminal tab 2, in view
@@ -101,9 +133,19 @@ T["in view: no notification; out of view: marked until visited"] = function()
     return env:notifications()[1]
   end)
   assert(H.has(n, "command failed (exit 1)"), n)
-  assert(H.has(tabline(sock), " 2:%#DiagnosticError#✗"), tabline(sock))
+  assert(H.has(tabline(sock), " 2:%#RoostTabFail#✗"), tabline(sock))
   ui:keys("\0012") -- back: seen
   wait_for("marker cleared", function()
+    return not H.has(tabline(sock), "✗")
+  end)
+  ui:keys("\27[O") -- the window loses focus: even the current tab is out of view
+  type_in(sock, "sleep 1; false")
+  wait_for("notification without focus", function()
+    return env:notifications()[2]
+  end)
+  assert(H.has(tabline(sock), "✗"), tabline(sock))
+  ui:keys("\27[I") -- focus back: seen
+  wait_for("marker cleared on focus", function()
     return not H.has(tabline(sock), "✗")
   end)
 end
