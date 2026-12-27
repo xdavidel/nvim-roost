@@ -133,6 +133,7 @@ shows up inside itself.
 :Roost <dir|name>         switch to it (starting it if needed)
 :Roost list               running and saved workspaces, busy terminals in each
 :Roost[!] stop <name>     stop one (its state is saved); ! even with unsaved changes
+:Roost[!] stop-all        stop every running one but the current one
 :Roost forget <name>      forget the saved state of a stopped one
 :RoostInit                run the project's .roost.lua
 ```

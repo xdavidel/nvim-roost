@@ -672,7 +672,7 @@ local function fail(msg)
   err(msg)
 end
 
-local SUBCOMMANDS = { "list", "stop", "forget", "ensure" }
+local SUBCOMMANDS = { "list", "stop", "stop-all", "forget", "ensure" }
 
 function roost_command(opts)
   -- fargs, not args: `\ ` in a path (as completion inserts it) is a space there
@@ -709,6 +709,14 @@ function roost_command(opts)
     end
     if not ok then
       return fail(e)
+    end
+  elseif sub == "stop-all" then
+    local stopped, errors = server.stop_all(opts.bang)
+    local done = #stopped > 0 and ("stopped " .. table.concat(stopped, ", ")) or "no other running workspaces"
+    if #errors > 0 then
+      return fail(table.concat(errors, "\n") .. "\n(" .. done .. ")")
+    elseif not cli_mode() then
+      vim.notify("Roost: " .. done)
     end
   elseif sub == "ensure" then
     local sock, e = server.ensure(arg or vim.fn.getcwd())

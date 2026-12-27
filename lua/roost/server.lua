@@ -536,6 +536,19 @@ function M.stop(name, force)
   return true
 end
 
+--- Stops every running workspace but this one. Returns the names stopped and the errors.
+function M.stop_all(force)
+  local stopped, errors = {}, {}
+  for _, sock in ipairs(glob(M.ws_dir() .. "/*.sock")) do
+    local name = basename_no_ext(sock, ".sock")
+    if M.sock_of(name) ~= vim.v.servername and running(M.sock_of(name)) then
+      local ok, e = M.stop(name, force)
+      table.insert(ok and stopped or errors, ok and name or e)
+    end
+  end
+  return stopped, errors
+end
+
 --- Forgets the saved state of a stopped workspace. Returns true, or nil and an error.
 function M.forget(name)
   if running(M.sock_of(name)) then

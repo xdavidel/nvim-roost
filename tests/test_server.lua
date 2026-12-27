@@ -56,6 +56,24 @@ T["stop refuses unsaved changes unless forced"] = function()
   eq(env:workspaces(), { proj = "saved" })
 end
 
+T["stop-all stops every running workspace"] = function()
+  local socks = {}
+  for _, n in ipairs({ "a", "b", "c" }) do
+    socks[n] = env:ensure(env:mkdir(n))
+  end
+  env:lua(socks.b, 'vim.cmd.edit("f.txt"); vim.api.nvim_buf_set_lines(0, 0, -1, false, {"hello"})')
+  local r = env:roost("stop-all")
+  eq(r.code, 1)
+  assert(H.has(r.stderr, "workspace 'b' has unsaved changes (f.txt)"), r.stderr)
+  assert(H.has(r.stderr, "stopped a, c"), r.stderr)
+  eq(env:workspaces(), { a = "saved", b = "detached", c = "saved" })
+
+  -- from inside a workspace: the others, with ! even unsaved ones; not itself
+  local c = env:ensure(env.work .. "/c")
+  env:lua(c, 'vim.cmd("Roost! stop-all")')
+  eq(env:workspaces(), { a = "saved", b = "saved", c = "detached" })
+end
+
 T["names"] = function()
   for _, d in ipairs({ "a/x/proj", "b/x/proj", "c/x/proj", "y/proj" }) do
     env:mkdir(d)

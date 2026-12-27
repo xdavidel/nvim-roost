@@ -189,6 +189,8 @@ Workspaces are kept apart per |$NVIM_APPNAME|.
 :Roost[!] stop {name}
                     Stop a workspace; it saves its state. Refuses when it has
                     unsaved changes, unless [!] is given.
+:Roost[!] stop-all  Stop every running workspace but the current one, as
+                    `:Roost stop` does each.
 :Roost forget {name}
                     Forget the saved state of a stopped workspace.
 :Roost ensure [dir] Start the workspace for [dir] (default: the current
