@@ -25,7 +25,7 @@ comes back as you left it after a restart. Git worktrees are workspaces too.
 
 - 🪺 **Detach and reattach**: close the terminal window, your shells and agents keep running; `nvim` brings them back.
 - 🧩 **Just Neovim**: no launcher or extra command; `nvim` in a project opens its workspace, `nvim file` stays a plain editor.
-- 🔀 **Switch workspaces in place**: jump between projects in the same window (`<prefix>s`, `<prefix>L` for the last one).
+- 🔀 **Switch workspaces in place**: jump between projects in the same window (`<prefix>s`, `<prefix>L` for the last one, `<prefix>(` / `)` to cycle).
 - 💾 **Sessions that survive restarts**: tabs, splits, files and terminals are saved and restored, each shell in its directory.
 - 🤖 **Agents resume where they were**: Claude Code (`--resume <session>`) and opencode (`--session <id>`) come back to their conversation.
 - 🛡️ **Nothing re-runs behind your back**: other commands come back as a shell that tells you what was running.
@@ -150,9 +150,9 @@ All under the prefix (`<C-a>` above), in normal **and** terminal mode.
 | `L` | last workspace | `-` `"` | split below with a terminal | `n` / `p` | next / previous tab |
 | `d` | detach | `h` `j` `k` `l` | focus (arrows too) | `1`…`9` | go to tab |
 | `w` | terminals | `o` | next window | `,` | rename tab |
-| `f` | find a pane | `z` | zoom | | |
-| `g` / `G` | worktrees (new from default / current branch) | `x` | close window (terminal keeps running) | | |
-| | | `X` | kill pane | | |
+| `f` | find a pane | `z` | zoom | `<` / `>` | move tab left / right |
+| `g` / `G` | worktrees (new from default / current branch) | `x` | close window (terminal keeps running) | `t` | floating terminal (toggle) |
+| `(` / `)` | previous / next workspace | `X` | kill pane | | |
 | `[` | normal mode in a terminal (copy mode) | `<prefix>` | send the prefix through | | |
 
 <details>

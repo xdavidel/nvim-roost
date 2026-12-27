@@ -125,10 +125,14 @@ function M.input(opts, on_confirm)
   end)
 end
 
---- A centered floating window on a new scratch buffer; `q` closes it. Returns buf, win.
-function M.float(title)
-  local buf = vim.api.nvim_create_buf(false, true)
-  vim.bo[buf].bufhidden = "wipe"
+--- A centered floating window on `buf`, else on a new scratch buffer that `q` closes.
+--- Returns buf, win.
+function M.float(title, buf)
+  local scratch = buf == nil
+  if scratch then
+    buf = vim.api.nvim_create_buf(false, true)
+    vim.bo[buf].bufhidden = "wipe"
+  end
   local width = math.max(20, math.floor(vim.o.columns * 0.8))
   local height = math.max(5, math.floor(vim.o.lines * 0.6))
   local win = vim.api.nvim_open_win(buf, true, {
@@ -142,11 +146,13 @@ function M.float(title)
     title_pos = "center",
     style = "minimal",
   })
-  vim.keymap.set("n", "q", function()
-    if vim.api.nvim_win_is_valid(win) then
-      vim.api.nvim_win_close(win, true)
-    end
-  end, { buffer = buf, nowait = true, desc = "Close" })
+  if scratch then
+    vim.keymap.set("n", "q", function()
+      if vim.api.nvim_win_is_valid(win) then
+        vim.api.nvim_win_close(win, true)
+      end
+    end, { buffer = buf, nowait = true, desc = "Close" })
+  end
   return buf, win
 end
 

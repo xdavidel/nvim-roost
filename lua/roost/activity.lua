@@ -108,37 +108,53 @@ local function working(buf)
   return b.roost_command == true
 end
 
---- Marker for tab `tab`: { text, hl } for a failure or finish not yet seen, or work in
---- progress, in that order; nil for none.
+--- The worse of two unseen states: "fail" over "ok" over nil.
+local function worse(a, b)
+  return (a == "fail" or b == "fail") and "fail" or (a or b)
+end
+
+-- text, tab bar group, and diagnostic group (elsewhere) of each marker
+local MARKERS = {
+  fail = { "✗", "RoostTabFail", "DiagnosticError" },
+  ok = { "✓", "RoostTabDone", "DiagnosticOk" },
+  busy = { "●", "RoostTabBusy", "DiagnosticWarn" },
+}
+
+--- Marker for an unseen state, else for work in progress: { text, tab bar group,
+--- diagnostic group }, or nil.
+function M.marker(unseen, busy)
+  return MARKERS[unseen or (busy and "busy")]
+end
+
+--- Marker for tab `tab` (see marker()).
 function M.tab_marker(tab)
   local unseen, busy
   for _, win in ipairs(vim.api.nvim_tabpage_list_wins(tab)) do
     local buf = vim.api.nvim_win_get_buf(win)
     if vim.bo[buf].buftype == "terminal" then
-      local u = vim.b[buf].roost_unseen
-      unseen = (unseen == "fail" or u == "fail") and "fail" or (unseen or u)
+      unseen = worse(unseen, vim.b[buf].roost_unseen)
       busy = busy or working(buf)
     end
   end
-  if unseen == "fail" then
-    return { "✗", "RoostTabFail" }
-  elseif unseen then
-    return { "✓", "RoostTabDone" }
-  elseif busy then
-    return { "●", "RoostTabBusy" }
+  return M.marker(unseen, busy)
+end
+
+--- This nvim's worst unseen state over all its terminals, shown or hidden.
+function M.unseen()
+  local unseen
+  for _, buf in ipairs(vim.api.nvim_list_bufs()) do
+    unseen = worse(unseen, vim.b[buf].roost_unseen)
   end
+  return unseen
 end
 
 -- Marker groups: the diagnostic's color on the tab bar's background (<group>Sel: current tab)
-local MARKER_COLORS =
-  { RoostTabFail = "DiagnosticError", RoostTabDone = "DiagnosticOk", RoostTabBusy = "DiagnosticWarn" }
-
 local function define_highlights()
   local function hl(name)
     return vim.api.nvim_get_hl(0, { name = name, link = false })
   end
-  for group, color in pairs(MARKER_COLORS) do
-    local fg = hl(color)
+  for _, m in pairs(MARKERS) do
+    local group, fg = m[2], hl(m[3])
     for suffix, tabline in pairs({ [""] = "TabLine", Sel = "TabLineSel" }) do
       local bg = hl(tabline)
       vim.api.nvim_set_hl(0, group .. suffix, { fg = fg.fg, ctermfg = fg.ctermfg, bg = bg.bg, ctermbg = bg.ctermbg })

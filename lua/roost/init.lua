@@ -110,9 +110,8 @@ function M.detach()
   vim.cmd.detach()
 end
 
---- Running and saved workspaces, as { name, sock?, root, state, running?, current };
---- state is attached | detached | busy | saved, `running` its busy terminals. With
---- `on_done`, it gets them too.
+--- Running and saved workspaces, as roost.server.list() gives them, with `current`.
+--- With `on_done`, it gets them too.
 function M.list(on_done)
   local items = server.list()
   for _, item in ipairs(items) do
@@ -131,12 +130,23 @@ function M.state_icon(item)
   return icon, item.current and "Special" or (item.sock and "Function" or "Comment")
 end
 
---- "2 running" or "idle" for a workspace that answered, else "".
+--- `s` padded with spaces to `width` display cells (markers are one cell, several bytes).
+local function pad(s, width)
+  return s .. string.rep(" ", width - vim.fn.strdisplaywidth(s))
+end
+
+--- "2 running" or "idle" (after its activity marker) for a workspace that answered, else
+--- ""; and the label's highlight group.
 function M.running_label(item)
   if not item.running then
-    return ""
+    return "", "Comment"
   end
-  return item.running > 0 and (item.running .. " running") or "idle"
+  local label = item.running > 0 and (item.running .. " running") or "idle"
+  local marker = require("roost.activity").marker(item.unseen, item.running > 0)
+  if not marker then
+    return label, "Comment"
+  end
+  return marker[1] .. " " .. label, marker[3]
 end
 
 --- Picker: running workspaces, then saved (stopped) ones, then zoxide directories.
@@ -145,7 +155,7 @@ function M.pick()
     local roots = {}
     for _, item in ipairs(items) do
       roots[item.root] = true
-      item.text = table.concat({ item.name, M.running_label(item), item.root }, " ")
+      item.text = table.concat({ item.name, (M.running_label(item)), item.root }, " ")
     end
     if vim.fn.executable("zoxide") == 0 then
       return M._show_picker(items)
@@ -173,10 +183,11 @@ function M._show_picker(items)
         return { { "  ", "Comment" }, { vim.fn.fnamemodify(item.root, ":~"), "Comment" } }
       end
       local icon, hl = M.state_icon(item)
+      local label, label_hl = M.running_label(item)
       return {
         { icon, hl },
         { string.format("%-20s ", item.name), "Title" },
-        { string.format("%-10s ", M.running_label(item)), (item.running or 0) > 0 and "DiagnosticWarn" or "Comment" },
+        { pad(label, 12) .. " ", label_hl },
         { vim.fn.fnamemodify(item.root, ":~"), "Comment" },
       }
     end,
@@ -288,6 +299,59 @@ local function send_prefix()
   vim.api.nvim_feedkeys(count .. vim.keycode(M.prefix), "n", false)
 end
 
+--- Move the current tab `delta` places (stays put at either end).
+local function move_tab(delta)
+  return function()
+    local target = vim.fn.tabpagenr() + delta
+    if target >= 1 and target <= vim.fn.tabpagenr("$") then
+      vim.cmd.tabmove(delta > 0 and ("+" .. delta) or tostring(delta))
+    end
+  end
+end
+
+--- Toggle this tab's floating terminal; it keeps running while hidden.
+local function float_terminal()
+  for _, win in ipairs(vim.api.nvim_tabpage_list_wins(0)) do
+    if vim.w[win].roost_float then
+      return vim.api.nvim_win_close(win, true)
+    end
+  end
+  local buf = vim.t.roost_float_buf
+  local reuse = buf and vim.api.nvim_buf_is_valid(buf) and require("roost.util").terminal_running(buf)
+  local _, win = require("roost.ui").float("Terminal", reuse and buf or nil)
+  vim.w[win].roost_float = true
+  if not reuse then
+    vim.cmd.terminal()
+    vim.t.roost_float_buf = vim.api.nvim_get_current_buf()
+  end
+  vim.cmd.startinsert()
+end
+
+--- Switch to the running workspace `delta` places away, in name order (wrapping around).
+function M.cycle(delta)
+  local socks = {}
+  for _, item in ipairs(server.list()) do
+    if item.sock then
+      socks[#socks + 1] = item.sock
+    end
+  end
+  table.sort(socks)
+  local here = vim.tbl_contains(socks, vim.v.servername) and vim.v.servername
+  if #socks == 0 or (here and #socks == 1) then
+    return vim.notify("No other running workspace", vim.log.levels.INFO)
+  end
+  local i = 0
+  for j, sock in ipairs(socks) do
+    if sock == here then
+      i = j
+    end
+  end
+  if i == 0 and delta < 0 then
+    i = 1 -- from a plain nvim, ( goes to the last one like ) goes to the first
+  end
+  M.connect(socks[(i - 1 + delta) % #socks + 1])
+end
+
 local function rename_tab()
   local tab = vim.api.nvim_get_current_tabpage()
   require("roost.ui").input({ prompt = "Tab name: ", default = vim.t.roost_title }, function(name)
@@ -320,6 +384,20 @@ M.bindings = {
   { "s", M.pick, "Workspaces" },
   { "d", M.detach, "Detach" },
   { "L", M.last, "Last workspace" },
+  {
+    "(",
+    function()
+      M.cycle(-1)
+    end,
+    "Previous workspace",
+  },
+  {
+    ")",
+    function()
+      M.cycle(1)
+    end,
+    "Next workspace",
+  },
   { "w", M.pick_terminal, "Terminals" },
   {
     "f",
@@ -343,6 +421,7 @@ M.bindings = {
     "Worktrees (new from current branch)",
   },
   { "c", new_term("tabnew"), "New terminal tab" },
+  { "t", float_terminal, "Floating terminal (toggle)" },
   { "|", new_term("vsplit"), "Split right with terminal" },
   { "%", new_term("vsplit"), "Split right with terminal" },
   { "-", new_term("split"), "Split below with terminal" },
@@ -367,6 +446,8 @@ M.bindings = {
   { "X", close_pane, "Kill pane" },
   { "n", cmd("tabnext"), "Next tab" },
   { "p", cmd("tabprevious"), "Previous tab" },
+  { "<", move_tab(-1), "Move tab left" },
+  { ">", move_tab(1), "Move tab right" },
   { ",", rename_tab, "Rename tab" },
   { "[", to_normal, "Normal mode (copy mode)" },
   { "<prefix>", send_prefix, "Send prefix key" }, -- the prefix itself, twice
@@ -603,7 +684,8 @@ function roost_command(opts)
     local items = M.list()
     if cli_mode() then
       for _, it in ipairs(items) do
-        io.stdout:write(table.concat({ it.name, it.sock or "", it.root, it.state, it.running or "" }, "\t"), "\n")
+        local fields = { it.name, it.sock or "", it.root, it.state, it.running or "", it.unseen or "" }
+        io.stdout:write(table.concat(fields, "\t"), "\n")
       end
       return
     end
@@ -611,7 +693,8 @@ function roost_command(opts)
     for _, it in ipairs(items) do
       local icon = M.state_icon(it)
       local root = vim.fn.fnamemodify(it.root, ":~")
-      lines[#lines + 1] = { ("%s%-24s %-9s %-10s %s\n"):format(icon, it.name, it.state, M.running_label(it), root) }
+      local label = M.running_label(it)
+      lines[#lines + 1] = { ("%s%-24s %-9s %s %s\n"):format(icon, it.name, it.state, pad(label, 12), root) }
     end
     return vim.api.nvim_echo(#lines > 0 and lines or { { "No workspaces" } }, true, {})
   elseif sub == "stop" or sub == "forget" then
@@ -758,16 +841,27 @@ function M.setup(opts)
   vim.api.nvim_create_user_command("RoostInit", M.run_project_hook, { desc = "Run the project's .roost.lua" })
 
   if M.config.terminal_insert then
+    local group = vim.api.nvim_create_augroup("roost_terminal_insert", { clear = true })
     vim.api.nvim_create_autocmd({ "TermOpen", "BufWinEnter", "WinEnter" }, {
-      group = vim.api.nvim_create_augroup("roost_terminal_insert", { clear = true }),
+      group = group,
       pattern = "term://*",
       desc = "Focusing a running terminal starts typing in it (like a tmux pane)",
       callback = function(ev)
         -- not in an autocommand window: a terminal opened unseen (nvim_buf_call)
         local seen = vim.api.nvim_get_current_buf() == ev.buf and vim.fn.win_gettype() ~= "autocmd"
-        if seen and require("roost.util").terminal_running(ev.buf) then
+        -- a window left in Normal mode (scrolled back, copying) stays there
+        local kept_normal = ev.event == "WinEnter" and vim.w.roost_terminal_mode == false
+        if seen and not kept_normal and require("roost.util").terminal_running(ev.buf) then
           vim.cmd.startinsert()
         end
+      end,
+    })
+    vim.api.nvim_create_autocmd("WinLeave", {
+      group = group,
+      pattern = "term://*",
+      desc = "Remember whether this terminal window was in Terminal mode",
+      callback = function()
+        vim.w.roost_terminal_mode = vim.fn.mode() == "t"
       end,
     })
   end

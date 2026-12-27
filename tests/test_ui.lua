@@ -66,6 +66,27 @@ T["window title shows the workspace and tab"] = function()
   eq(env:lua(sock, 'return require("roost").title()'), "proj: bash:proj")
 end
 
+T["a terminal window comes back in the mode it was left in"] = function()
+  local ui, sock = attach()
+  ui:keys("\1c") -- terminal tab 2, typing in it
+  env:wait_mode(sock, "t")
+  ui:keys("\1[") -- Normal mode (scrolling back)
+  env:wait_mode(sock, "n")
+  ui:keys("\0011")
+  wait_ev(sock, "tabpagenr()", 1, "tab 1")
+  ui:keys("\0012")
+  wait_ev(sock, "tabpagenr()", 2, "tab 2")
+  ui:drain(300)
+  eq(env:mode(sock), "n") -- still in Normal mode
+  ui:keys("i") -- typing again
+  env:wait_mode(sock, "t")
+  ui:keys("\0011")
+  wait_ev(sock, "tabpagenr()", 1, "tab 1")
+  ui:keys("\0012")
+  wait_ev(sock, "tabpagenr()", 2, "tab 2")
+  env:wait_mode(sock, "t")
+end
+
 T["detach keeps terminals, and reattach by name"] = function()
   local ui, sock = attach()
   ui:keys("\1c")
@@ -94,6 +115,52 @@ T["switch workspaces and back"] = function()
   ui:keys("\1L")
   wait_for("back with L", function()
     return vim.deep_equal(env:workspaces(), { app = "attached", other = "detached" })
+  end)
+end
+
+T["next and previous workspace, in name order"] = function()
+  local ui = attach("a")
+  env:ensure(env:mkdir("b"))
+  env:ensure(env:mkdir("c"))
+  ui:keys("\1)")
+  wait_for("on b", function()
+    return env:workspaces().b == "attached"
+  end)
+  ui:keys("\1(")
+  ui:keys("\1(")
+  wait_for("wrapped around to c", function()
+    return env:workspaces().c == "attached"
+  end)
+end
+
+T["move a tab, and a floating terminal"] = function()
+  local ui, sock = attach()
+  ui:keys("\1c")
+  wait_ev(sock, "tabpagenr()", 2, "terminal tab")
+  ui:keys("\1[")
+  ui:keys("\1<")
+  wait_ev(sock, "tabpagenr()", 1, "moved left")
+  eq(env:ev(sock, "&buftype"), "terminal")
+  ui:keys("\1<", 500) -- already first: stays, no error
+  eq(env:ev(sock, "tabpagenr()"), 1)
+  ui:keys("\1>")
+  wait_ev(sock, "tabpagenr()", 2, "moved right")
+
+  ui:keys("\1t")
+  wait_for("float terminal", function()
+    return env:lua(sock, "return vim.api.nvim_win_get_config(0).relative") == "editor"
+      and env:ev(sock, "&buftype") == "terminal"
+  end)
+  env:wait_mode(sock, "t")
+  local buf = env:ev(sock, "bufnr()")
+  ui:keys("\1t")
+  wait_for("float closed", function()
+    return env:lua(sock, "return vim.api.nvim_win_get_config(0).relative") == ""
+  end)
+  ui:keys("\1t")
+  wait_for("same terminal again", function()
+    return env:lua(sock, "return vim.api.nvim_win_get_config(0).relative") == "editor"
+      and env:ev(sock, "bufnr()") == buf
   end)
 end
 

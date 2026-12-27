@@ -272,24 +272,24 @@ function Env:ensure(dir)
   return vim.trim(r.stdout)
 end
 
---- {name = busy terminals} from `:Roost list` ("" when it didn't answer).
-function Env:running()
+--- {name = column `i`} from `:Roost list` (name, socket, root, state, running, unseen).
+function Env:list_column(i)
   local out = {}
   for _, row in ipairs(vim.split(self:roost("list").stdout, "\n", { trimempty = true })) do
     local f = vim.split(row, "\t")
-    out[f[1]] = f[5]
+    out[f[1]] = f[i]
   end
   return out
 end
 
 --- {name = state} from `:Roost list`.
 function Env:workspaces()
-  local out = {}
-  for _, row in ipairs(vim.split(self:roost("list").stdout, "\n", { trimempty = true })) do
-    local f = vim.split(row, "\t")
-    out[f[1]] = f[4]
-  end
-  return out
+  return self:list_column(4)
+end
+
+--- {name = busy terminals} ("" when it didn't answer).
+function Env:running()
+  return self:list_column(5)
 end
 
 --- {branch or "(detached)" = path} from `git worktree list --porcelain`.

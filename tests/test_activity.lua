@@ -55,6 +55,18 @@ T["a command out of view: running, then failed, with a notification"] = function
   assert(H.has(tabline(sock), "✗"), tabline(sock)) -- the failure stays marked until seen
 end
 
+T["the workspace list shows activity not yet seen"] = function()
+  local sock = env:ensure(env:mkdir("proj"))
+  shell(sock, true)
+  eq(env:list_column(6), { proj = "" })
+  type_in(sock, "false")
+  wait_for("failure listed", function()
+    return env:list_column(6).proj == "fail"
+  end)
+  local label = env:lua(sock, 'return { require("roost").running_label(require("roost").list()[1]) }')
+  eq(label, { "✗ idle", "DiagnosticError" })
+end
+
 T["no OSC 133 marks: no markers, no notifications"] = function()
   local sock = env:ensure(env:mkdir("proj"))
   shell(sock, false)

@@ -124,7 +124,9 @@ notify ~
                                                        *roost-terminal_insert*
 terminal_insert ~
     Entering a window with a running terminal starts Terminal mode, so a
-    focused terminal takes keys right away, like a tmux pane.
+    focused terminal takes keys right away, like a tmux pane. A terminal
+    window you left in Normal mode (scrolled back, copying) comes back in
+    Normal mode, where you left it.
 
                                                          *roost-save_interval*
 save_interval ~
@@ -182,6 +184,8 @@ Workspaces are kept apart per |$NVIM_APPNAME|.
                     terminals of each run a command. A shell that sends OSC
                     133 marks (shell integration) says so itself; otherwise
                     any process under the shell counts, background jobs too.
+                    A |roost-activity| marker shows a failure (`✗`) or a
+                    finish (`✓`) there that nobody has seen yet.
 :Roost[!] stop {name}
                     Stop a workspace; it saves its state. Refuses when it has
                     unsaved changes, unless [!] is given.
@@ -191,8 +195,9 @@ Workspaces are kept apart per |$NVIM_APPNAME|.
                     directory) without switching; prints its socket.
 
 From a shell, run them headless: `:Roost list` then prints
-`name<Tab>socket<Tab>root<Tab>state<Tab>running` lines (running is empty
-when the workspace didn't answer), and errors exit with status 1: >sh
+`name<Tab>socket<Tab>root<Tab>state<Tab>running<Tab>unseen` lines (running
+is empty when the workspace didn't answer; unseen is `fail`, `ok` or
+empty), and errors exit with status 1: >sh
     nvim --headless "+Roost list" +qa
     nvim --headless "+Roost stop proj" +qa
 <
@@ -209,6 +214,7 @@ With `keys = true`, after the prefix, in normal and terminal mode:
 Workspaces ~
     s          pick a workspace
     L          the last workspace
+    (  )       previous / next running workspace (by name, wrapping)
     d          detach (the workspace keeps running)
     w          pick a terminal
     f          find a pane: tabs, splits and hidden terminals
@@ -226,7 +232,9 @@ Panes ~
 
 Tabs ~
     c          new terminal tab
+    t          floating terminal (toggle; it keeps running while hidden)
     n  p       next / previous tab
+    <  >       move the tab left / right
     1 ... 9    go to tab
     ,          rename the tab
 
@@ -325,7 +333,7 @@ To copy files such as `.env` into new worktrees, use a worktrunk hook: >toml
     require("roost").pick_pane()       the pane picker
     require("roost").list(cb)          workspaces, as
                                        `{ name, sock, root, state, running,`
-                                       `current }`
+                                       `unseen, current }`
     require("roost").statusline()      for a statusline
     require("roost").tabline()         for 'tabline'
     require("roost").title()           for 'titlestring'

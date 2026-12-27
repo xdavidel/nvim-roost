@@ -160,9 +160,14 @@ local function request(sock, method, params, timeout)
   return request_all({ { sock = sock, method = method, params = params } }, timeout or 2000)[sock]
 end
 
--- What the picker shows of a server; `busy` is nil on servers whose roost predates it
+-- What the picker shows of a server; `busy`, `unseen` are nil where roost predates them
 local STATUS = [[local ok, util = pcall(require, "roost.util")
-return { uis = #vim.api.nvim_list_uis(), busy = ok and util.busy_terminals and util.busy_terminals() or nil }]]
+local aok, activity = pcall(require, "roost.activity")
+return {
+  uis = #vim.api.nvim_list_uis(),
+  busy = ok and util.busy_terminals and util.busy_terminals() or nil,
+  unseen = aok and activity.unseen and activity.unseen() or nil,
+}]]
 
 --- "alive" | "busy" | "gone" | "error" for the server at `sock`.
 function M.probe(sock)
@@ -441,9 +446,9 @@ end
 
 -- Listing, stopping, forgetting -------------------------------------------------------------
 
---- Running and saved workspaces: { name, sock?, root, state, running? } with state
---- "attached", "detached", "busy" or "saved"; `running`: its busy terminals (when it
---- answers). Drops the sockets of crashed servers.
+--- Running and saved workspaces: { name, sock?, root, state, running?, unseen? }; state is
+--- attached | detached | busy | saved. Answering servers give `running` (busy terminals)
+--- and `unseen` ("fail" | "ok", see roost.activity). Drops the sockets of crashed servers.
 function M.list()
   local items, live, calls = {}, {}, {}
   local socks = glob(M.ws_dir() .. "/*.sock")
@@ -462,8 +467,14 @@ function M.list()
       if r.state == "alive" then
         state = (tonumber(status.uis) or 0) > 0 and "attached" or "detached"
       end
-      local running = tonumber(status.busy)
-      table.insert(items, { name = name, sock = sock, root = running_root(name), state = state, running = running })
+      table.insert(items, {
+        name = name,
+        sock = sock,
+        root = running_root(name),
+        state = state,
+        running = tonumber(status.busy),
+        unseen = (status.unseen == "fail" or status.unseen == "ok") and status.unseen or nil,
+      })
     end
   end
   for _, f in ipairs(glob(M.state_dir() .. "/*.vim")) do
