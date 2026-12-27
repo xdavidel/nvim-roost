@@ -140,6 +140,13 @@ T["list counts terminals running something"] = function()
   end)
 end
 
+T["a workspace lists itself with its real state"] = function()
+  local sock = env:ensure(env:mkdir("proj"))
+  -- answered directly, not over its own socket (that request would wait on itself)
+  local item = env:lua(sock, 'return require("roost").list()[1]')
+  eq({ item.state, item.running, item.current }, { "detached", 0, true })
+end
+
 T["list prefers the shell's OSC 133 marks"] = function()
   local sock = env:ensure(env:mkdir("proj"))
   env:lua(sock, "vim.cmd.terminal()")

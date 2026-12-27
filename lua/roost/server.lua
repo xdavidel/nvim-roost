@@ -82,6 +82,14 @@ end
 
 -- Talking to servers -----------------------------------------------------------------------
 
+--- An API call made locally; nvim_exec_lua exists only over RPC, so run its chunk here.
+local function call_self(method, params)
+  if method == "nvim_exec_lua" then
+    return assert(loadstring(params[1]))(unpack(params[2] or {}))
+  end
+  return vim.api[method](unpack(params))
+end
+
 --- msgpack-rpc requests to several servers at once; per socket a state: alive (with
 --- result), busy (no answer in time), gone (no socket or refused), or error (unknown).
 ---@param calls { sock: string, method: string, params: any[] }[]
@@ -91,7 +99,7 @@ local function request_all(calls, timeout)
     local sock = call.sock
     if sock == vim.v.servername then
       -- ourselves: answer directly (a request to our own socket would wait on us)
-      local ok, res = pcall(vim.api[call.method], unpack(call.params))
+      local ok, res = pcall(call_self, call.method, call.params)
       results[sock] = ok and { state = "alive", result = res } or { state = "error", err = res }
     elseif not uv.fs_stat(sock) then
       results[sock] = { state = "gone" }
