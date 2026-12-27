@@ -1,0 +1,12 @@
+#!/usr/bin/env bash
+# Runs the real wt; a full `wt list` first sleeps $ROOST_TEST_WT_DELAY seconds, if set.
+self=$(cd "$(dirname "$0")" && pwd -P)
+path=
+IFS=: read -ra dirs <<<"$PATH"
+for d in "${dirs[@]}"; do
+  [[ $(cd "$d" 2>/dev/null && pwd -P) == "$self" ]] || path+=${path:+:}$d
+done
+if [[ -n ${ROOST_TEST_WT_DELAY:-} && $1 == list ]]; then
+  sleep "$ROOST_TEST_WT_DELAY"
+fi
+PATH=$path exec wt "$@"

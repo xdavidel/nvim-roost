@@ -315,6 +315,10 @@ worktrunk's prompts and hooks are visible, then opens the new worktree as a
 workspace. Removing or merging a worktree also stops and forgets its
 workspace. The main worktree and the current workspace are never removed.
 
+In a big repository worktrunk's status checks take a while. With snacks.nvim
+the picker opens without them, and its status symbols (worktrunk's, such as
+`?` for untracked files) fill in when the checks are done.
+
 To copy files such as `.env` into new worktrees, use a worktrunk hook: >toml
     [pre-start]
     env = "wt step copy-ignored --require-include"

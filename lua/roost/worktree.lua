@@ -131,48 +131,105 @@ local function merge(item, cwd)
   end)
 end
 
---- Picker over worktrees and branches. `opts.base`: "default" | "current" for new branches.
-function M.pick(opts)
-  opts = opts or {}
-  local cwd = vim.fn.getcwd()
-  vim.system({ "wt", "list", "--branches", "--format=json" }, { cwd = cwd, text = true }, function(res)
+--- `wt list --branches` as JSON items; `quick` caps the status checks (no symbols).
+local function wt_list(cwd, quick, cb)
+  local cmd = { "wt", "list", "--branches", "--format=json" }
+  if quick then
+    table.insert(cmd, 2, "--config-set=list.timeout-ms=1")
+  end
+  vim.system(cmd, { cwd = cwd, text = true }, function(res)
     vim.schedule(function()
       local ok, data = pcall(vim.json.decode, res.stdout or "")
-      if res.code ~= 0 or not ok then
-        return vim.notify(vim.trim(res.stderr or "wt list failed"), vim.log.levels.ERROR, { title = "worktrunk" })
+      if res.code ~= 0 or not ok or type(data) ~= "table" then
+        return cb(nil, vim.trim(res.stderr or "wt list failed"))
       end
-      ws.list(function(workspaces)
-        local by_root = {}
-        for _, w in ipairs(workspaces) do
-          by_root[w.root] = w
-        end
-        local items = {}
-        for _, it in ipairs(data.items or {}) do
-          local wt = type(it.worktree) == "table" and it.worktree or nil
-          -- A worktree on a detached HEAD has no branch (JSON null): use its path
-          local branch = type(it.branch) == "string" and it.branch or nil
-          local sha = type(it.head) == "table" and it.head.short_sha or "?"
-          local label = branch or ("(detached " .. sha .. ")")
-          items[#items + 1] = {
-            text = label .. " " .. (wt and wt.path or ""),
-            label = label,
-            ref = branch or (wt and wt.path), -- what `wt switch/remove` take
-            branch = branch,
-            path = wt and wt.path,
-            main = wt and wt.main,
-            symbols = type(it.display) == "table" and it.display.symbols or "",
-            -- workspace roots have symlinks resolved
-            workspace = wt and by_root[vim.uv.fs_realpath(wt.path) or wt.path],
-          }
-        end
-        M._show_picker(items, opts.base or "default", cwd)
-      end)
+      cb(data.items or {})
     end)
   end)
 end
 
+local function to_item(it, by_root)
+  local wt = type(it.worktree) == "table" and it.worktree or nil
+  -- A worktree on a detached HEAD has no branch (JSON null): use its path
+  local branch = type(it.branch) == "string" and it.branch or nil
+  local sha = type(it.head) == "table" and it.head.short_sha or "?"
+  local label = branch or ("(detached " .. sha .. ")")
+  return {
+    text = label .. " " .. (wt and wt.path or ""),
+    label = label,
+    ref = branch or (wt and wt.path), -- what `wt switch/remove` take
+    branch = branch,
+    path = wt and wt.path,
+    main = wt and wt.main,
+    symbols = type(it.display) == "table" and it.display.symbols or "",
+    -- workspace roots have symlinks resolved
+    workspace = wt and by_root[vim.uv.fs_realpath(wt.path) or wt.path],
+  }
+end
+
+--- Picker over worktrees and branches. `opts.base`: "default" | "current" for new branches.
+--- With snacks it opens from a quick `wt list`, then fills in the status symbols when
+--- the full one (slow in big repos) is done.
+function M.pick(opts)
+  opts = opts or {}
+  local cwd = vim.fn.getcwd()
+  local snacks = require("roost.ui").has_snacks()
+  local by_root, quick, full, items, picker, partial
+  local function fail(err)
+    vim.notify(err, vim.log.levels.ERROR, { title = "worktrunk" })
+  end
+  -- the full list's status symbols, onto the items shown from the quick one
+  local function fill()
+    if not (full and partial and picker and not picker.closed) then
+      return
+    end
+    local symbols = {}
+    for _, it in ipairs(full) do
+      local item = to_item(it, by_root)
+      symbols[item.ref or ""] = item.symbols
+    end
+    for _, item in ipairs(items) do
+      item.symbols = symbols[item.ref or ""] or item.symbols
+    end
+    partial = false
+    picker:find({ refresh = true })
+  end
+  local function show()
+    local list = full or quick
+    if items or not (by_root and list) then
+      return fill()
+    end
+    items = vim.tbl_map(function(it)
+      return to_item(it, by_root)
+    end, list)
+    partial = list ~= full
+    picker = M._show_picker(items, opts.base or "default", cwd)
+    fill()
+  end
+  ws.list(function(workspaces)
+    by_root = {}
+    for _, w in ipairs(workspaces) do
+      by_root[w.root] = w
+    end
+    show()
+  end)
+  wt_list(cwd, false, function(list, err)
+    if not list then
+      return fail(err)
+    end
+    full = list
+    show()
+  end)
+  if snacks then
+    wt_list(cwd, true, function(list)
+      quick = list -- nil (an old wt without the setting): wait for the full list
+      show()
+    end)
+  end
+end
+
 function M._show_picker(items, base, cwd)
-  require("roost.ui").pick({
+  return require("roost.ui").pick({
     title = "Worktrees (new from " .. (base == "current" and "current" or "default") .. " branch)",
     items = items,
     layout = "select",

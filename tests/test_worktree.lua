@@ -91,6 +91,30 @@ T["create, switch, remove and merge"] = function()
   eq(env:ev(main, "v:errmsg"), "")
 end
 
+T["the picker opens before the status checks finish"] = function()
+  local repo = env:worktree_repo()
+  vim.fn.writefile({ "x" }, repo .. "/untracked.txt") -- a status symbol for main
+  local ui = env:ui(repo, { env = { ROOST_TEST_WT_DELAY = "4" } })
+  local main = env:sock("app")
+  wait_state("app", "attached", "attached")
+  local function symbols()
+    return env:lua(
+      main,
+      [[for _, i in ipairs(Snacks.picker.get()[1]:items()) do
+        if i.label == "main" then return i.symbols end
+      end]]
+    )
+  end
+
+  local start = vim.uv.hrtime()
+  open_picker(ui, main)
+  assert((vim.uv.hrtime() - start) / 1e9 < 3, "the picker waited for the full wt list")
+  assert(not symbols():find("?", 1, true), "untracked shown before the full wt list")
+  wait_for("status symbols", function()
+    return symbols():find("?", 1, true) ~= nil
+  end, 15000)
+end
+
 T["the current and main worktrees are not removed"] = function()
   local repo = env:worktree_repo()
   local ui = env:ui(repo)
