@@ -198,7 +198,6 @@ function M.save()
 end
 
 --- Show a message once a UI is attached: a server starting headless has no screen yet.
---- Show a message once a UI is attached: a server starting headless has no screen yet.
 local function notify_ui(msg, level)
   if #vim.api.nvim_list_uis() > 0 then
     return vim.notify(msg, level)
