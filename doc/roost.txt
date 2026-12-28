@@ -39,7 +39,7 @@ becomes the workspace's window. Linux only: roost reads /proc.
 ==============================================================================
 2. REQUIREMENTS                                           *roost-requirements*
 
-  - Neovim 0.12+
+  - Neovim 0.13+
   - Linux
   - worktrunk (`wt` on PATH) for the worktree picker: https://worktrunk.dev/
 
@@ -319,7 +319,8 @@ workspace. The main worktree and the current workspace are never removed.
 
 In a big repository worktrunk's status checks take a while. With snacks.nvim
 the picker opens without them, and its status symbols (worktrunk's, such as
-`?` for untracked files) fill in when the checks are done.
+`?` for untracked files) fill in when the checks are done. Closing the picker
+before then stops them.
 
 To copy files such as `.env` into new worktrees, use a worktrunk hook: >toml
     [pre-start]

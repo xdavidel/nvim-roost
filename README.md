@@ -3,7 +3,7 @@
 </p>
 
 <p align="center">
-  <img alt="Neovim 0.12+" src="https://img.shields.io/badge/Neovim-0.12%2B-57A143?style=flat-square&logo=neovim&logoColor=white">
+  <img alt="Neovim 0.13+" src="https://img.shields.io/badge/Neovim-0.13%2B-57A143?style=flat-square&logo=neovim&logoColor=white">
   <img alt="Lua" src="https://img.shields.io/badge/Lua-2C2D72?style=flat-square&logo=lua&logoColor=white">
   <img alt="Linux" src="https://img.shields.io/badge/Linux-only-FCC624?style=flat-square&logo=linux&logoColor=black">
   <img alt="License: MIT" src="https://img.shields.io/badge/license-MIT-3E93D3?style=flat-square">
@@ -53,7 +53,7 @@ too, and closing the window only detaches it.
 
 ## 📦 Install
 
-Requires **Neovim 0.12+**, **Linux**, and
+Requires **Neovim 0.13+**, **Linux**, and
 [worktrunk](https://worktrunk.dev/) (`wt` on `PATH`) for the worktree picker.
 
 Optional:

@@ -91,10 +91,10 @@ function M.check()
   local roost = require("roost")
 
   health.start("roost " .. roost.version .. ": Neovim and system")
-  if vim.fn.has("nvim-0.12") == 1 and vim.fn.exists(":connect") == 2 then
+  if vim.fn.has("nvim-0.13") == 1 then
     health.ok("Neovim " .. tostring(vim.version()))
   else
-    health.error("Neovim 0.12+ is required (:connect, :detach, :restart)", "Upgrade Neovim")
+    health.error("Neovim 0.13+ is required (vim.async, :connect, detachable UIs)", "Upgrade Neovim")
   end
   if vim.uv.os_uname().sysname == "Linux" then
     health.ok("Linux")

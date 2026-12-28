@@ -115,6 +115,20 @@ T["the picker opens before the status checks finish"] = function()
   end, 15000)
 end
 
+T["closing the picker stops the full wt list"] = function()
+  local repo = env:worktree_repo()
+  local log = vim.fn.tempname()
+  local ui = env:ui(repo, { env = { ROOST_TEST_WT_DELAY = "3", ROOST_TEST_WT_LOG = log } })
+  local main = env:sock("app")
+  wait_state("app", "attached", "attached")
+  open_picker(ui, main)
+  env:lua(main, "Snacks.picker.get()[1]:close()")
+  vim.wait(5000) -- past the delay: a full list still running would have reached wt by now
+  local runs = vim.fn.readfile(log)
+  eq(#runs, 1, "only the quick run: " .. vim.inspect(runs))
+  assert(runs[1]:find("timeout-ms", 1, true), runs[1])
+end
+
 T["the current and main worktrees are not removed"] = function()
   local repo = env:worktree_repo()
   local ui = env:ui(repo)

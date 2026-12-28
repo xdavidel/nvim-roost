@@ -9,8 +9,8 @@ local T = H.new_set(function(e)
   env = e
 end)
 
--- Runs :checkhealth roost and returns the report. Since Neovim 0.13 the checks fill it
--- in asynchronously: wait for the last one (zoxide).
+-- Runs :checkhealth roost and returns the report. The checks fill it in
+-- asynchronously: wait for the last one (zoxide).
 local CHECKHEALTH = [[
 vim.cmd("checkhealth roost")
 local buf = vim.api.nvim_get_current_buf()

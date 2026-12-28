@@ -66,8 +66,8 @@ function M.connect(sock)
     -- A plain nvim has no address we can come back to: don't orphan its work.
     vim.notify("Unsaved buffers or running terminals: save/close them, or :detach first", vim.log.levels.WARN)
   else
-    -- stop this plain nvim (0.13 does that without "!", which it no longer accepts)
-    vim.cmd((vim.fn.has("nvim-0.13") == 1 and "connect " or "connect! ") .. vim.fn.fnameescape(sock))
+    -- this plain nvim stops once its UI moves on
+    vim.cmd.connect(vim.fn.fnameescape(sock))
   end
 end
 
@@ -829,8 +829,8 @@ function M.setup(opts)
     complete = complete,
     desc = "Pick, open, list, stop or forget workspaces",
   })
-  if M.name() and vim.fn.has("nvim-0.13") == 1 then
-    -- 0.13's :connect stops the server it leaves unless the UI is detachable
+  if M.name() then
+    -- :connect stops the server it leaves unless the UI is detachable
     vim.api.nvim_create_autocmd("UIEnter", {
       group = vim.api.nvim_create_augroup("roost_detachable", { clear = true }),
       desc = "Keep the workspace running when its UI switches away",

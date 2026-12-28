@@ -1,5 +1,6 @@
 #!/usr/bin/env bash
 # Runs the real wt; a full `wt list` first sleeps $ROOST_TEST_WT_DELAY seconds, if set.
+# With $ROOST_TEST_WT_LOG set, each run that gets to the real wt appends its arguments there.
 self=$(cd "$(dirname "$0")" && pwd -P)
 path=
 IFS=: read -ra dirs <<<"$PATH"
@@ -8,5 +9,8 @@ for d in "${dirs[@]}"; do
 done
 if [[ -n ${ROOST_TEST_WT_DELAY:-} && $1 == list ]]; then
   sleep "$ROOST_TEST_WT_DELAY"
+fi
+if [[ -n ${ROOST_TEST_WT_LOG:-} ]]; then
+  printf '%s\n' "$*" >>"$ROOST_TEST_WT_LOG"
 fi
 PATH=$path exec wt "$@"

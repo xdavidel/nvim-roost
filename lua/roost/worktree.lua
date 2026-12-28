@@ -132,20 +132,19 @@ local function merge(item, cwd)
 end
 
 --- `wt list --branches` as JSON items; `quick` caps the status checks (no symbols).
-local function wt_list(cwd, quick, cb)
+--- Async: run it in a task, and closing the task stops wt.
+local function wt_list(cwd, quick)
   local cmd = { "wt", "list", "--branches", "--format=json" }
   if quick then
     table.insert(cmd, 2, "--config-set=list.timeout-ms=1")
   end
-  vim.system(cmd, { cwd = cwd, text = true }, function(res)
-    vim.schedule(function()
-      local ok, data = pcall(vim.json.decode, res.stdout or "")
-      if res.code ~= 0 or not ok or type(data) ~= "table" then
-        return cb(nil, vim.trim(res.stderr or "wt list failed"))
-      end
-      cb(data.items or {})
-    end)
-  end)
+  local res = vim.async.await(3, vim.system, cmd, { cwd = cwd, text = true })
+  vim.async.await(1, vim.schedule) -- out of the process callback, for the API
+  local ok, data = pcall(vim.json.decode, res.stdout or "")
+  if res.code ~= 0 or not ok or type(data) ~= "table" then
+    return nil, vim.trim(res.stderr or "wt list failed")
+  end
+  return data.items or {}
 end
 
 local function to_item(it, by_root)
@@ -172,64 +171,56 @@ end
 --- the full one (slow in big repos) is done.
 function M.pick(opts)
   opts = opts or {}
+  local async = vim.async
   local cwd = vim.fn.getcwd()
-  local snacks = require("roost.ui").has_snacks()
-  local by_root, quick, full, items, picker, partial
-  local function fail(err)
-    vim.notify(err, vim.log.levels.ERROR, { title = "worktrunk" })
-  end
-  -- the full list's status symbols, onto the items shown from the quick one
-  local function fill()
-    if not (full and partial and picker and not picker.closed) then
+  async.run(function()
+    local full = async.run(wt_list, cwd, false)
+    -- with snacks the picker opens from a run without the slow status checks, then fills them in
+    local quick = require("roost.ui").has_snacks() and async.run(wt_list, cwd, true) or nil
+    local by_root = {}
+    for _, w in ipairs(ws.list()) do
+      by_root[w.root] = w
+    end
+    local first, list, err
+    for task in async.iter(quick and { quick, full } or { full }) do
+      first, list, err = task, async.await(task)
+      -- a failed quick run (an old wt without the setting): wait for the full list
+      if list or task == full then
+        break
+      end
+    end
+    if not list then
+      return vim.notify(err, vim.log.levels.ERROR, { title = "worktrunk" })
+    end
+    local items = vim.tbl_map(function(it)
+      return to_item(it, by_root)
+    end, list)
+    -- closing the picker stops a wt list still running
+    local picker = M._show_picker(items, opts.base or "default", cwd, function()
+      full:close()
+    end)
+    if first == full then
+      return quick and quick:close()
+    end
+    local ok, symbols_from = async.pawait(full)
+    if not (ok and symbols_from) or picker.closed then
       return
     end
     local symbols = {}
-    for _, it in ipairs(full) do
+    for _, it in ipairs(symbols_from) do
       local item = to_item(it, by_root)
       symbols[item.ref or ""] = item.symbols
     end
     for _, item in ipairs(items) do
       item.symbols = symbols[item.ref or ""] or item.symbols
     end
-    partial = false
     picker:find({ refresh = true })
-  end
-  local function show()
-    local list = full or quick
-    if items or not (by_root and list) then
-      return fill()
-    end
-    items = vim.tbl_map(function(it)
-      return to_item(it, by_root)
-    end, list)
-    partial = list ~= full
-    picker = M._show_picker(items, opts.base or "default", cwd)
-    fill()
-  end
-  ws.list(function(workspaces)
-    by_root = {}
-    for _, w in ipairs(workspaces) do
-      by_root[w.root] = w
-    end
-    show()
   end)
-  wt_list(cwd, false, function(list, err)
-    if not list then
-      return fail(err)
-    end
-    full = list
-    show()
-  end)
-  if snacks then
-    wt_list(cwd, true, function(list)
-      quick = list -- nil (an old wt without the setting): wait for the full list
-      show()
-    end)
-  end
 end
 
-function M._show_picker(items, base, cwd)
+function M._show_picker(items, base, cwd, on_close)
   return require("roost.ui").pick({
+    on_close = on_close,
     title = "Worktrees (new from " .. (base == "current" and "current" or "default") .. " branch)",
     items = items,
     layout = "select",

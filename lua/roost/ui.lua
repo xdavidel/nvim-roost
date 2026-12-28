@@ -61,6 +61,7 @@ function M.pick(o)
       preview = o.preview,
       format = o.format,
       confirm = closing(o.confirm),
+      on_close = o.on_close,
       actions = actions,
       win = { input = { keys = keys } },
     })
