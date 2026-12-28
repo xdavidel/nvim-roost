@@ -244,6 +244,24 @@ T["pickers open"] = function()
   eq(env:lua(sock, "return #Snacks.picker.get()[1]:items()"), 1)
 end
 
+T["the workspace picker lists the most recently used first, the current one last"] = function()
+  local ui = attach("a")
+  env:ensure(env:mkdir("b"))
+  env:ensure(env:mkdir("c")) -- started after b: newer, though neither has had a key
+  ui:keys((":Roost %s\r"):format(env:mkdir("b")), 500) -- typed in a: newer than both
+  local b = env:sock("b")
+  wait_for("on b", function()
+    return env:workspaces().b == "attached"
+  end)
+  ui:keys("\1s")
+  wait_ev(b, "&filetype", "snacks_picker_input", "workspace picker")
+  local names = env:lua(
+    b,
+    "return vim.tbl_map(function(i) return i.name end, vim.tbl_filter(function(i) return i.name end, Snacks.picker.get()[1]:items()))"
+  )
+  eq(names, { "a", "c", "b" })
+end
+
 T["rename tab starts typing"] = function()
   local ui, sock = attach()
   ui:keys("\1,")

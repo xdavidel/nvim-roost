@@ -250,6 +250,11 @@ yourself.
 ==============================================================================
 7. PICKERS                                                     *roost-pickers*
 
+The workspace picker lists running workspaces, then saved ones, each most
+recently used first: by the last key a UI sent the workspace, or for a saved
+one when it stopped. The current workspace comes last of the running ones, so
+the first entry is the one you were in before. zoxide's directories follow.
+
 With snacks.nvim each picker is one list with action keys:
 
     Workspaces   <C-x>   stop a running workspace, or forget a saved one

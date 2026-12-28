@@ -149,9 +149,25 @@ function M.running_label(item)
   return marker[1] .. " " .. label, marker[3]
 end
 
+--- Picker order: running workspaces, then saved (stopped) ones, each most recently used
+--- first, with the current workspace last of the running ones.
+local function by_recent_use(a, b)
+  local function rank(item)
+    return item.current and 1 or item.sock and 0 or 2
+  end
+  if rank(a) ~= rank(b) then
+    return rank(a) < rank(b)
+  end
+  if (a.last_used or 0) ~= (b.last_used or 0) then
+    return (a.last_used or 0) > (b.last_used or 0)
+  end
+  return a.name < b.name
+end
+
 --- Picker: running workspaces, then saved (stopped) ones, then zoxide directories.
 function M.pick()
   M.list(function(items)
+    table.sort(items, by_recent_use)
     local roots = {}
     for _, item in ipairs(items) do
       roots[item.root] = true

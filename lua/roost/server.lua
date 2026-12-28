@@ -80,6 +80,12 @@ local function basename_no_ext(path, ext)
   return vim.fs.basename(path):sub(1, -#ext - 1)
 end
 
+--- A file's modification time in nanoseconds (0 if it's missing), like v:useractive.
+local function mtime_ns(path)
+  local st = uv.fs_stat(path)
+  return st and st.mtime.sec * 1e9 + st.mtime.nsec or 0
+end
+
 -- Talking to servers -----------------------------------------------------------------------
 
 --- An API call made locally; nvim_exec_lua exists only over RPC, so run its chunk here.
@@ -167,6 +173,7 @@ return {
   uis = #vim.api.nvim_list_uis(),
   busy = ok and util.busy_terminals and util.busy_terminals() or nil,
   unseen = aok and activity.unseen and activity.unseen() or nil,
+  active = vim.v.useractive,
 }]]
 
 --- "alive" | "busy" | "gone" | "error" for the server at `sock`.
@@ -474,13 +481,17 @@ function M.list()
         state = state,
         running = tonumber(status.busy),
         unseen = (status.unseen == "fail" or status.unseen == "ok") and status.unseen or nil,
+        -- the last key a UI sent it, or (none yet) when it started
+        last_used = (tonumber(status.active) or 0) > 0 and tonumber(status.active)
+          or mtime_ns(M.ws_dir() .. "/" .. name .. ".root"),
       })
     end
   end
   for _, f in ipairs(glob(M.state_dir() .. "/*.vim")) do
     local name = basename_no_ext(f, ".vim")
     if not live[name] then
-      table.insert(items, { name = name, root = M.saved_root(name), state = "saved" })
+      -- saved when it stopped
+      table.insert(items, { name = name, root = M.saved_root(name), state = "saved", last_used = mtime_ns(f) })
     end
   end
   return items
